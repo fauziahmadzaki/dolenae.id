@@ -14,6 +14,7 @@ export const envSchema = z.object({
   MAIL_FROM: z.string().default("Dolenae <no-reply@dolenae.web.id>"),
   MAIL_REPLY_TO: z.string().default(""),
   GOOGLE_CLIENT_ID: z.string().default(""),
+  AUTH_GOOGLE_ID: z.string().default(""),
   STORAGE_DRIVER: z.enum(["s3", "local"]).default("s3"),
   UPLOAD_DIR: z.string().default("uploads"),
   PUBLIC_API_URL: z.string().url().default("http://localhost:3001"),

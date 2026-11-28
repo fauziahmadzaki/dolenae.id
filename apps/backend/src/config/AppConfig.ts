@@ -9,10 +9,6 @@ export class AppConfig {
   static load(): AppConfig {
     if (AppConfig.cached) return AppConfig.cached;
 
-    if (!process.env.GOOGLE_CLIENT_ID && process.env.AUTH_GOOGLE_ID) {
-      process.env.GOOGLE_CLIENT_ID = process.env.AUTH_GOOGLE_ID;
-    }
-
     const parsed = envSchema.safeParse(process.env);
     if (!parsed.success) {
       AppConfig.fail(
@@ -116,8 +112,19 @@ export class AppConfig {
     return this.env.MAIL_REPLY_TO;
   }
 
+  get googleClientIds(): string[] {
+    const seen = new Set<string>();
+    for (const raw of [this.env.GOOGLE_CLIENT_ID, this.env.AUTH_GOOGLE_ID]) {
+      for (const part of raw.split(",")) {
+        const trimmed = part.trim();
+        if (trimmed) seen.add(trimmed);
+      }
+    }
+    return [...seen];
+  }
+
   get googleClientId(): string {
-    return this.env.GOOGLE_CLIENT_ID;
+    return this.googleClientIds[0] ?? "";
   }
 
   get storageDriver(): Env["STORAGE_DRIVER"] {

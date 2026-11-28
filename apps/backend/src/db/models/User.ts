@@ -1,8 +1,8 @@
 import {
-  index,
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
@@ -33,7 +33,7 @@ export const users = pgTable(
       .defaultNow(),
   },
   (table) => ({
-    googleIdIdx: index("users_google_id_idx").on(table.googleId),
+    googleIdUnique: uniqueIndex("users_google_id_unique").on(table.googleId),
   }),
 );
 

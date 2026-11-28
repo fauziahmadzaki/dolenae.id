@@ -10,6 +10,8 @@ const server = app.listen(config.port, () => {
     `Dolenae API running at http://localhost:${config.port} (${config.nodeEnv})`,
   );
 });
+server.keepAliveTimeout = 65_000;
+server.headersTimeout = 66_000;
 
 void database.ping().then((connected) => {
   console.log(connected ? "Database: connected" : "Database: NOT connected");
