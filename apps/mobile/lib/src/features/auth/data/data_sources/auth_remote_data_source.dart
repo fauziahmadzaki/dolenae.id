@@ -37,7 +37,11 @@ class AuthRemoteDataSource {
 
   /// Menukar `idToken` Google dengan token API (`POST /auth/google`).
   Future<AuthSession> googleLogin({required String idToken}) async {
-    final body = await _client.post('/auth/google', body: {'idToken': idToken});
+    final body = await _client.post(
+      '/auth/google',
+      body: {'idToken': idToken},
+      retryOnTransientFailure: true,
+    );
     return _session(body);
   }
 

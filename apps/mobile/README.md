@@ -202,12 +202,12 @@ Layar masuk (`features/auth`) mendukung:
 
 ### Menyiapkan Google Sign-In
 
-Status proyek saat ini (semua di project `797381430234`):
+Status proyek saat ini (proyek `dolenae` / `644010143576` / `dolenae-515610`):
 
 | Platform | Status |
 | --- | --- |
 | Web client ID (mobile `serverClientId` + backend) | ✅ terpasang |
-| Android OAuth client | ✅ terdaftar (project sama) |
+| Android OAuth client | ⚠️ harus cocok dengan SHA-1 keystore build pada project yang sama |
 | iOS OAuth client | ⚠️ opsional, belum dipasang |
 
 > **Penting:** client ID Android **tidak dipakai di kode**. Aplikasi hanya
@@ -238,7 +238,7 @@ Langkah sekali jalan:
    `CFBundleURLTypes` (`REVERSED_CLIENT_ID`) di `ios/Runner/Info.plist`, dan
    jalankan dengan `--dart-define=GOOGLE_IOS_CLIENT_ID=...`.
 
-Tanpa Client ID, tombol Google hanya menampilkan pesan "belum dikonfigurasi";
+Tanpa Client ID, tombol Google menampilkan pesan ramah pengguna (`Masuk dengan Google sedang tidak tersedia saat ini. Coba lagi nanti atau masuk dengan email.`);
 fitur lain tetap berjalan normal.
 
 > **Perangkat fisik Android:** `10.0.2.2` hanya alias emulator. Jalankan dengan

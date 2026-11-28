@@ -124,18 +124,23 @@ class AuthRepositoryImpl implements AuthRepository {
       });
     } on ApiException catch (error) {
       if (_invalidatesSession(error.statusCode)) {
+        var cleared = false;
         await _serializeStorage(() async {
           if (_sessionEpoch == expectedEpoch &&
               _client.token == expectedToken) {
             // Expired or revoked token: drop it so the router returns to login.
-            _client.token = null;
+            _client.invalidateSession();
             try {
               await _local.clear();
             } catch (_) {
               // Nothing else to clear; the in-memory session is gone anyway.
             }
+            cleared = true;
           }
         });
+        if (cleared && _sessionEpoch == expectedEpoch) {
+          unawaited(_google.signOut());
+        }
       }
       return Failure(error.toFailure());
     } catch (_) {
@@ -309,16 +314,20 @@ class AuthRepositoryImpl implements AuthRepository {
   @override
   Future<Result<void>> logout() async {
     final logoutEpoch = ++_sessionEpoch;
-    _client.token = null;
+    _client.invalidateSession();
     try {
-      return await _serializeStorage(() async {
+      final result = await _serializeStorage(() async {
         if (_committedEpoch > logoutEpoch) {
-          return const Success(null);
+          return const Success<void>(null);
         }
         await _local.clear();
         _committedEpoch = logoutEpoch;
-        return const Success(null);
+        return const Success<void>(null);
       });
+      if (_sessionEpoch == logoutEpoch) {
+        await _google.signOut();
+      }
+      return result;
     } catch (_) {
       return const Failure(AuthFailure('Gagal menghapus sesi.'));
     }
