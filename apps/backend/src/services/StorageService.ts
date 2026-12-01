@@ -7,6 +7,7 @@ import {
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
+import { BlobNotFoundError, del, head, put } from "@vercel/blob";
 import { AppConfig } from "../config/AppConfig";
 import { ValidationError } from "../utils/errors";
 import {
@@ -52,6 +53,29 @@ class StorageService {
     return `${this.trimSlash(AppConfig.load().publicApiUrl)}/uploads`;
   }
 
+  private blobToken(): string {
+    const token = AppConfig.load().blobReadWriteToken.trim();
+    if (!token) {
+      throw new Error("BLOB_READ_WRITE_TOKEN belum dikonfigurasi");
+    }
+    return token;
+  }
+
+  private blobBase(): string {
+    const base = this.trimSlash(AppConfig.load().blobPublicBaseUrl.trim());
+    if (!base) {
+      throw new Error("BLOB_PUBLIC_BASE_URL belum dikonfigurasi");
+    }
+    return base;
+  }
+
+  private storageBase(): string {
+    const driver = AppConfig.load().storageDriver;
+    if (driver === "local") return this.localBase();
+    if (driver === "vercel-blob") return this.blobBase();
+    return this.s3Base();
+  }
+
   /** Upload an image and return its public URL plus object key. */
   async uploadImage(
     file: UploadFile,
@@ -86,6 +110,26 @@ class StorageService {
       return { ...meta, url: `${this.localBase()}/${key}` };
     }
 
+    if (config.storageDriver === "vercel-blob") {
+      const token = this.blobToken();
+      const base = this.blobBase();
+      const uploaded = await put(key, file.buffer, {
+        access: "public",
+        addRandomSuffix: false,
+        allowOverwrite: false,
+        contentType: file.mimetype,
+        cacheControlMaxAge: 31536000,
+        token,
+      });
+      if (keyFromPublicUrl(uploaded.url, base) !== key) {
+        await del(uploaded.url, { token }).catch(() => undefined);
+        throw new Error(
+          "URL hasil unggahan tidak cocok dengan konfigurasi BLOB_PUBLIC_BASE_URL",
+        );
+      }
+      return { ...meta, url: uploaded.url };
+    }
+
     await this.s3().send(
       new PutObjectCommand({
         Bucket: config.s3Bucket,
@@ -101,16 +145,11 @@ class StorageService {
 
   /** Public URL for an object key, using the configured storage driver. */
   publicUrlFor(key: string): string {
-    const config = AppConfig.load();
-    return config.storageDriver === "local"
-      ? `${this.localBase()}/${key}`
-      : `${this.s3Base()}/${key}`;
+    return `${this.storageBase()}/${key}`;
   }
 
   keyForPublicUrl(url: string): string | null {
-    const config = AppConfig.load();
-    const base = config.storageDriver === "local" ? this.localBase() : this.s3Base();
-    return keyFromPublicUrl(url, base);
+    return keyFromPublicUrl(url, this.storageBase());
   }
 
   /** Gallery metadata comes from the stored object, not the registration request. */
@@ -128,6 +167,20 @@ class StorageService {
         return info.isFile() ? { size: info.size, mime } : null;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+        throw error;
+      }
+    }
+
+    if (config.storageDriver === "vercel-blob") {
+      try {
+        const info = await head(this.publicUrlFor(key), {
+          token: this.blobToken(),
+        });
+        return info.contentType === mime && typeof info.size === "number"
+          ? { size: info.size, mime }
+          : null;
+      } catch (error) {
+        if (error instanceof BlobNotFoundError) return null;
         throw error;
       }
     }
@@ -173,6 +226,11 @@ class StorageService {
       return { key: safe, deleted: true };
     }
 
+    if (config.storageDriver === "vercel-blob") {
+      await del(this.publicUrlFor(safe), { token: this.blobToken() });
+      return { key: safe, deleted: true };
+    }
+
     await this.s3().send(
       new DeleteObjectCommand({ Bucket: config.s3Bucket, Key: safe }),
     );
@@ -192,6 +250,11 @@ class StorageService {
         const code = (error as { code?: string }).code;
         if (code !== "ENOENT") throw error;
       });
+      return { key, deleted: true };
+    }
+
+    if (config.storageDriver === "vercel-blob") {
+      await del(this.publicUrlFor(key), { token: this.blobToken() });
       return { key, deleted: true };
     }
 

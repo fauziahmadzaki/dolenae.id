@@ -20,6 +20,51 @@ export class AppConfig {
     }
 
     const env = parsed.data;
+    const isVercel = Boolean(process.env.VERCEL);
+    const storageIssues: string[] = [];
+
+    if (isVercel && env.STORAGE_DRIVER === "local") {
+      storageIssues.push(
+        "STORAGE_DRIVER=local tidak didukung di Vercel karena filesystem bersifat read-only.",
+      );
+    }
+
+    if (env.STORAGE_DRIVER === "vercel-blob" && (env.NODE_ENV === "production" || isVercel)) {
+      if (!env.BLOB_READ_WRITE_TOKEN.trim()) {
+        storageIssues.push("BLOB_READ_WRITE_TOKEN wajib diisi untuk vercel-blob.");
+      }
+      const rawBase = env.BLOB_PUBLIC_BASE_URL.trim();
+      let validBase = false;
+      if (rawBase) {
+        try {
+          const parsedBase = new URL(rawBase);
+          validBase =
+            parsedBase.protocol === "https:" &&
+            parsedBase.username === "" &&
+            parsedBase.password === "" &&
+            parsedBase.port === "" &&
+            (parsedBase.pathname === "/" || parsedBase.pathname === "") &&
+            parsedBase.search === "" &&
+            parsedBase.hash === "" &&
+            /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.public\.blob\.vercel-storage\.com$/.test(
+              parsedBase.hostname,
+            ) &&
+            (rawBase === parsedBase.origin || rawBase === `${parsedBase.origin}/`);
+        } catch {
+          validBase = false;
+        }
+      }
+      if (!validBase) {
+        storageIssues.push(
+          "BLOB_PUBLIC_BASE_URL wajib berupa origin HTTPS kanonis store publik Vercel Blob tanpa kredensial, port, path, query, atau fragmen.",
+        );
+      }
+    }
+
+    if (storageIssues.length > 0) {
+      AppConfig.fail("Invalid storage environment:", storageIssues);
+    }
+
     if (env.NODE_ENV === "production") {
       const issues: string[] = [];
       if (
@@ -59,6 +104,9 @@ export class AppConfig {
   private static fail(message: string, issues: string[]): never {
     console.error(message);
     for (const issue of issues) console.error(`  - ${issue}`);
+    if (process.env.VERCEL) {
+      throw new Error(`${message} ${issues.join("; ")}`);
+    }
     process.exit(1);
   }
 
@@ -137,6 +185,14 @@ export class AppConfig {
 
   get publicApiUrl(): string {
     return this.env.PUBLIC_API_URL;
+  }
+
+  get blobReadWriteToken(): string {
+    return this.env.BLOB_READ_WRITE_TOKEN;
+  }
+
+  get blobPublicBaseUrl(): string {
+    return this.env.BLOB_PUBLIC_BASE_URL.trim().replace(/\/$/, "");
   }
 
   get s3Endpoint(): string {

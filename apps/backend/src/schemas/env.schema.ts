@@ -15,9 +15,11 @@ export const envSchema = z.object({
   MAIL_REPLY_TO: z.string().default(""),
   GOOGLE_CLIENT_ID: z.string().default(""),
   AUTH_GOOGLE_ID: z.string().default(""),
-  STORAGE_DRIVER: z.enum(["s3", "local"]).default("s3"),
+  STORAGE_DRIVER: z.enum(["s3", "local", "vercel-blob"]).default("s3"),
   UPLOAD_DIR: z.string().default("uploads"),
   PUBLIC_API_URL: z.string().url().default("http://localhost:3001"),
+  BLOB_READ_WRITE_TOKEN: z.string().default(""),
+  BLOB_PUBLIC_BASE_URL: z.string().default(""),
   S3_ENDPOINT: z.string().url().default("http://localhost:9000"),
   S3_REGION: z.string().default("us-east-1"),
   S3_BUCKET: z.string().default("dolenae"),
@@ -28,7 +30,7 @@ export const envSchema = z.object({
     .string()
     .default("true")
     .transform((value) => value.toLowerCase() !== "false"),
-  MAX_UPLOAD_MB: z.coerce.number().int().positive().default(5),
+  MAX_UPLOAD_MB: z.coerce.number().int().positive().default(4),
   GEMINI_API_KEY: z.string().default(""),
   AI_MODEL: z.string().default("gemini-3.5-flash-lite"),
   AI_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),

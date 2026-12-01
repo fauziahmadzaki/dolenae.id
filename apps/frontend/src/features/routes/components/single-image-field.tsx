@@ -14,7 +14,7 @@ const ACCEPTED_TYPES = [
   "image/gif",
   "image/avif",
 ];
-const MAX_BYTES = 5 * 1024 * 1024;
+const MAX_BYTES = 4 * 1024 * 1024;
 
 interface SingleImageFieldProps {
   value: string | null;
@@ -50,7 +50,7 @@ export function SingleImageField({
     if (file.size > MAX_BYTES) {
       toast({
         title: "Ukuran foto terlalu besar",
-        description: "Maksimal 5 MB.",
+        description: "Maksimal 4 MB.",
         variant: "danger",
       });
       return;
@@ -145,7 +145,7 @@ export function SingleImageField({
             </button>
           </p>
           <p className="text-[11px] text-body">
-            JPEG/PNG/WebP · maksimal 5 MB
+            JPEG/PNG/WebP · maksimal 4 MB
           </p>
         </div>
       )}
