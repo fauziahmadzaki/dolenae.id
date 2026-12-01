@@ -8,11 +8,20 @@ import { Input } from "~/components/ui/input";
 import { cn } from "~/lib/cn";
 import { BrandMark } from "~/components/brand-mark";
 import { useLoginForm } from "../hooks/use-login-form";
+import { GoogleSignInButton } from "./google-sign-in-button";
 import { LoginTabs } from "./login-tabs";
+
+const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() ?? "";
 
 /** Login form (left column of the "Masuk" frame in Figma). */
 export function LoginForm() {
-  const { form, onSubmit, isSubmitting } = useLoginForm();
+  const {
+    form,
+    onSubmit,
+    onGoogleCredential,
+    onGoogleError,
+    isSubmitting,
+  } = useLoginForm();
   const [showPassword, setShowPassword] = useState(false);
 
   const remember = form.watch("remember");
@@ -147,6 +156,22 @@ export function LoginForm() {
               Masuk
             </Button>
           </form>
+
+          {GOOGLE_CLIENT_ID && (
+            <div className="space-y-4">
+              <div className="relative flex items-center justify-center">
+                <div className="w-full border-t border-hairline" />
+                <span className="bg-canvas px-3 text-xs text-body">atau</span>
+                <div className="w-full border-t border-hairline" />
+              </div>
+              <GoogleSignInButton
+                clientId={GOOGLE_CLIENT_ID}
+                onCredential={onGoogleCredential}
+                onError={onGoogleError}
+                disabled={isSubmitting}
+              />
+            </div>
+          )}
 
           <p className="text-center text-sm text-body">
             Belum punya akun?{" "}

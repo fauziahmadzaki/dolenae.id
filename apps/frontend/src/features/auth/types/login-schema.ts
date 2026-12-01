@@ -13,3 +13,11 @@ export const loginSchema = z.object({
 });
 
 export type LoginInput = z.infer<typeof loginSchema>;
+
+export const googleIdTokenSchema = z.string().trim().min(1);
+
+/** Validates and trims a Google Identity Services ID token. */
+export function parseGoogleIdToken(value: unknown): string | null {
+  const parsed = googleIdTokenSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
