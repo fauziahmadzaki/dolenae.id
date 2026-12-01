@@ -19,39 +19,67 @@ type VillageTuple = [string, number, number];
 
 const ADM4_RE = /^\d{2}\.\d{2}\.\d{2}\.\d{4}$/;
 
-function readRegionAsset(url: URL, fallbackFile: string): Buffer {
-  try {
-    return readFileSync(url);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return readFileSync(
-        join(process.cwd(), "src", "data", "regions", fallbackFile),
-      );
+function readRegionAsset(
+  primaryUrl: URL,
+  bundledUrl: URL,
+  fallbackFile: string,
+): Buffer {
+  const candidates: Array<URL | string> = [
+    primaryUrl,
+    bundledUrl,
+    join(process.cwd(), "src", "data", "regions", fallbackFile),
+    join(
+      process.cwd(),
+      "apps",
+      "backend",
+      "src",
+      "data",
+      "regions",
+      fallbackFile,
+    ),
+  ];
+
+  let lastError: unknown;
+  for (const target of candidates) {
+    try {
+      return readFileSync(target);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        lastError = error;
+        continue;
+      }
+      throw error;
     }
-    throw error;
   }
+  throw lastError;
 }
 
-function loadJson<T>(url: URL, fallbackFile: string): T {
-  return JSON.parse(readRegionAsset(url, fallbackFile).toString("utf8")) as T;
+function loadJson<T>(primaryUrl: URL, bundledUrl: URL, fallbackFile: string): T {
+  return JSON.parse(
+    readRegionAsset(primaryUrl, bundledUrl, fallbackFile).toString("utf8"),
+  ) as T;
 }
 
 class RegionService {
   // Static datasets are read once at startup (~1 MB in total).
   private readonly provinceRows = loadJson<RegionSummary[]>(
     new URL("../data/regions/provinces.json", import.meta.url),
+    new URL("../src/data/regions/provinces.json", import.meta.url),
     "provinces.json",
   );
   private readonly regencyRows = loadJson<RegencySummary[]>(
     new URL("../data/regions/regencies.json", import.meta.url),
+    new URL("../src/data/regions/regencies.json", import.meta.url),
     "regencies.json",
   );
   private readonly districtRows = loadJson<DistrictSummary[]>(
     new URL("../data/regions/districts.json", import.meta.url),
+    new URL("../src/data/regions/districts.json", import.meta.url),
     "districts.json",
   );
   private readonly centroids = loadJson<Centroid[]>(
     new URL("../data/regions/district-centroids.json", import.meta.url),
+    new URL("../src/data/regions/district-centroids.json", import.meta.url),
     "district-centroids.json",
   );
 
@@ -70,6 +98,7 @@ class RegionService {
     if (this.villagesByDistrict) return this.villagesByDistrict;
     const raw = readRegionAsset(
       new URL("../data/regions/villages.json.gz", import.meta.url),
+      new URL("../src/data/regions/villages.json.gz", import.meta.url),
       "villages.json.gz",
     );
     const json = gunzipSync(raw).toString("utf8");
