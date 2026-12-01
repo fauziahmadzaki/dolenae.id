@@ -112,9 +112,15 @@ Future<void> useTestFonts() async {
   }
 }
 
-/// Font proporsional pertama yang ditemukan, diurutkan dari yang paling umum.
+/// Font proporsional pertama yang ditemukan: dahulukan aset font bundel repo
+/// agar metrik teks widget test konsisten lintas Windows, Linux CI, dan macOS,
+/// lalu fallback ke font sistem OS bila belum tersedia.
 ByteData? _readAnyFontBytes() {
   const candidates = <String>[
+    'assets/fonts/Inter-Regular.ttf',
+    'assets/fonts/Poppins-Regular.ttf',
+    'apps/mobile/assets/fonts/Inter-Regular.ttf',
+    'apps/mobile/assets/fonts/Poppins-Regular.ttf',
     'C:/Windows/Fonts/arial.ttf',
     'C:/Windows/Fonts/segoeui.ttf',
     'C:/Windows/Fonts/calibri.ttf',

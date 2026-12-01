@@ -596,6 +596,8 @@ void main() {
               .descendant(of: chipList, matching: find.byType(Scrollable))
               .first,
         );
+        await tester.ensureVisible(campChip);
+        await tester.pumpAndSettle();
         await tester.tap(campChip);
         await tester.pumpAndSettle();
 
