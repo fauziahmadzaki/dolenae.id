@@ -55,7 +55,17 @@ export function useRegisterForm() {
       return;
     }
 
-    login(result.data, true);
+    try {
+      await login(result.data, true);
+    } catch {
+      toast({
+        title: "Gagal menyimpan sesi",
+        description:
+          "Akun Anda sudah dibuat, tetapi sesi gagal disimpan di browser. Silakan masuk kembali.",
+        variant: "danger",
+      });
+      return;
+    }
     toast({
       title: "Akun merchant dibuat",
       description:

@@ -1,3 +1,5 @@
+import type { UserRole } from "../types";
+
 export interface LoginSubmissionGuard {
   tryAcquire: () => boolean;
   markCompleted: () => void;
@@ -62,7 +64,7 @@ export async function runGuardedLogin<T>(opts: {
   guard: LoginSubmissionGuard;
   setSubmitting?: (active: boolean) => void;
   action: () => Promise<GuardedActionResult<T>>;
-  persistSession: (data: T) => void;
+  persistSession: (data: T) => unknown;
   onCommitted?: (data: T) => void;
   onFailure: (
     message: string,
@@ -99,7 +101,7 @@ export async function runGuardedLogin<T>(opts: {
     if (opts.guard.isCompleted()) return false;
 
     try {
-      opts.persistSession(result.data);
+      await opts.persistSession(result.data);
     } catch {
       if (opts.guard.isDisposed()) return false;
       opts.onFailure(
@@ -129,6 +131,28 @@ export async function runGuardedLogin<T>(opts: {
   }
 }
 
+export async function runUnauthorizedSessionCleanup(opts: {
+  failedToken: string | null | undefined;
+  invalidateSession: (
+    failedToken: string,
+  ) => Promise<{ invalidated: boolean; storageCleared: boolean }>;
+  isCancelled?: () => boolean;
+  onPersistentCleanupFailure: () => void;
+  onInvalidated?: () => void;
+}): Promise<boolean> {
+  const token = opts.failedToken?.trim() ?? "";
+  if (!token) return false;
+  const result = await opts.invalidateSession(token);
+  if (!result.storageCleared) {
+    opts.onPersistentCleanupFailure();
+  }
+  if (opts.isCancelled?.() || !result.invalidated) {
+    return false;
+  }
+  opts.onInvalidated?.();
+  return true;
+}
+
 export type GisLoadStatus = "idle" | "ready" | "failed";
 
 /** Computes GIS readiness on mount without losing a prior session load failure. */
@@ -148,4 +172,75 @@ export function resolveGisStatusOnLoad(hasGsiNamespace: boolean): GisLoadStatus 
 /** Computes GIS readiness after Next `<Script>` `onError` fires. */
 export function resolveGisStatusOnError(): GisLoadStatus {
   return "failed";
+}
+
+/** Resolves the post-login destination route for a user role. */
+export function resolvePostLoginRedirect(role: UserRole): string {
+  if (role === "admin") return "/admin";
+  if (role === "merchant") return "/merchant";
+  return "/destinations";
+}
+
+/** Resolves the primary header CTA link and label for an authenticated role. */
+export function resolveHeaderPrimaryCta(role: UserRole): {
+  href: string;
+  label: string;
+} {
+  if (role === "admin") return { href: "/admin", label: "Dashboard" };
+  if (role === "merchant") return { href: "/merchant", label: "Dashboard" };
+  return { href: "/destinations", label: "Jelajahi" };
+}
+
+/** Extracts up to 2 uppercase initials from a user's display name. */
+export function getUserInitials(name: unknown): string {
+  if (typeof name !== "string") return "U";
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "U";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function decodeBase64UrlJson(segment: string): Record<string, unknown> | null {
+  try {
+    let jsonText: string;
+    if (typeof Buffer === "function") {
+      jsonText = Buffer.from(segment, "base64url").toString("utf8");
+    } else if (typeof atob === "function") {
+      const base64 = segment.replace(/-/g, "+").replace(/_/g, "/");
+      const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+      const binary = atob(padded);
+      const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+      jsonText = new TextDecoder().decode(bytes);
+    } else {
+      return null;
+    }
+    const parsed = JSON.parse(jsonText);
+    return parsed && typeof parsed === "object"
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Checks whether a cached token is empty, structurally invalid/missing `exp`
+ * for a 3-part JWT, or past its `exp`. Non-3-part opaque tokens return `false`
+ * so server validation decides.
+ */
+export function isJwtTokenExpired(
+  token: string,
+  nowMs = Date.now(),
+): boolean {
+  const trimmed = token.trim();
+  if (!trimmed) return true;
+  const parts = trimmed.split(".");
+  if (parts.length !== 3) return false;
+  if (parts.some((part) => part.length === 0)) return true;
+  const payload = decodeBase64UrlJson(parts[1]);
+  if (!payload) return true;
+  if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp)) {
+    return true;
+  }
+  return payload.exp * 1000 <= nowMs;
 }

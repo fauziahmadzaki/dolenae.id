@@ -10,7 +10,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } f
 import { useToast } from "~/components/ui/toaster";
 import { useRegisterShellSearch } from "~/features/admin/components/shell-search-context";
 import { UserAvatar } from "~/features/admin/components/user-avatar";
+import { PERSISTENT_LOGOUT_WARNING } from "~/features/auth/hooks/auth-store";
 import { useAuth } from "~/features/auth/hooks/use-auth";
+import { runUnauthorizedSessionCleanup } from "~/features/auth/utils/login-flow";
 import { useUsers } from "~/features/users/hooks/use-users";
 import { ApiError } from "~/lib/api/types";
 import { exportCsv } from "~/lib/export-csv";
@@ -70,9 +72,17 @@ export function VerificationPage() {
       setSelected(null);
       toast({ title, variant: "success" });
     },
-    onUnauthorized: () => {
-      auth.logout();
-      router.replace("/auth/login");
+    onUnauthorized: async (failedToken) => {
+      await runUnauthorizedSessionCleanup({
+        failedToken,
+        invalidateSession: auth.invalidateSession,
+        onPersistentCleanupFailure: () => {
+          toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+        },
+        onInvalidated: () => {
+          router.replace("/auth/login");
+        },
+      });
     },
     onError: (error) => toast({ title: error instanceof ApiError ? error.message : "Perubahan status gagal.", variant: "danger" }),
   });

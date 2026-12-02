@@ -13,7 +13,10 @@ import {
 } from "~/components/ui/dialog";
 import { useToast } from "~/components/ui/toaster";
 import { ApiError } from "~/lib/api/types";
+import { PERSISTENT_LOGOUT_WARNING } from "~/features/auth/hooks/auth-store";
 import { useAuth } from "~/features/auth/hooks/use-auth";
+import { runUnauthorizedSessionCleanup } from "~/features/auth/utils/login-flow";
+import { extractUnauthorizedToken } from "~/features/auth/utils/session-query";
 import { cn } from "~/lib/cn";
 import { DestinationFormStepper } from "./components/destination-form-stepper";
 import { InfoStep } from "./components/destination-form-steps/info-step";
@@ -123,13 +126,28 @@ export function DestinationForm({ destinationId }: { destinationId?: string }) {
     setLoaded(true);
   }, [detail.data, loaded]);
 
+  const invalidateSession = auth.invalidateSession;
+
   useEffect(() => {
     const error = mutation.error ?? detail.error;
-    if (error instanceof ApiError && error.status === 401) {
-      auth.logout();
-      router.replace("/auth/login");
-    }
-  }, [mutation.error, detail.error, auth, router]);
+    const failedToken = extractUnauthorizedToken(error);
+    if (!failedToken) return;
+    let cancelled = false;
+    void runUnauthorizedSessionCleanup({
+      failedToken,
+      invalidateSession,
+      isCancelled: () => cancelled,
+      onPersistentCleanupFailure: () => {
+        toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+      },
+      onInvalidated: () => {
+        router.replace("/auth/login");
+      },
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mutation.error, detail.error, invalidateSession, router, toast]);
 
   const set = <K extends keyof DestinationFormValues>(
     key: K,

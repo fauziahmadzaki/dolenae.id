@@ -2,6 +2,12 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  bindMutationRequestToken,
+  buildScopedQueryKey,
+  extractUnauthorizedToken,
+  type TokenBoundVariables,
+} from "~/features/auth/utils/session-query";
+import {
   contentsApi,
   galleryApi,
   type ContentListQuery,
@@ -17,10 +23,11 @@ export function useAdminContents(
   token: string | null | undefined,
   enabled: boolean,
 ) {
+  const requestToken = token?.trim() || undefined;
   return useQuery({
-    queryKey: [CONTENTS_KEY, query],
+    queryKey: buildScopedQueryKey([CONTENTS_KEY], requestToken, query),
     queryFn: ({ signal }) =>
-      contentsApi.list(query, token ?? undefined, signal),
+      contentsApi.list(query, requestToken, signal),
     enabled,
     retry: false,
   });
@@ -31,9 +38,10 @@ export function useAdminGallery(
   token: string | null | undefined,
   enabled: boolean,
 ) {
+  const requestToken = token?.trim() || undefined;
   return useQuery({
-    queryKey: [GALLERY_KEY, query],
-    queryFn: ({ signal }) => galleryApi.list(query, token ?? undefined, signal),
+    queryKey: buildScopedQueryKey([GALLERY_KEY], requestToken, query),
+    queryFn: ({ signal }) => galleryApi.list(query, requestToken, signal),
     enabled,
     retry: false,
   });
@@ -42,7 +50,7 @@ export function useAdminGallery(
 interface MutationHooks {
   token?: string;
   onSaved: (message: string) => void;
-  onUnauthorized: () => void;
+  onUnauthorized: (failedToken?: string) => void;
   onError: (error: unknown) => void;
 }
 
@@ -61,14 +69,30 @@ export function useContentMutation({
       client.invalidateQueries({ queryKey: ["public-contents"] }),
     ]);
 
-  const handleError = (error: unknown) => {
-    if ((error as { status?: number })?.status === 401) onUnauthorized();
-    else onError(error);
+  const handleError = <TInput,>(
+    error: unknown,
+    variables: TokenBoundVariables<TInput>,
+  ) => {
+    const failedToken = extractUnauthorizedToken(error, variables.requestToken);
+    if (failedToken) {
+      onUnauthorized(failedToken);
+    } else {
+      onError(error);
+    }
   };
 
   const create = useMutation({
-    mutationFn: (payload: ContentPayload) =>
-      contentsApi.create(payload, token).then((result) => result.data),
+    mutationFn: ({
+      input,
+      requestToken,
+    }: TokenBoundVariables<ContentPayload>) => {
+      if (!requestToken) {
+        throw new Error("Sesi berakhir. Silakan masuk kembali.");
+      }
+      return contentsApi
+        .create(input, requestToken)
+        .then((result) => result.data);
+    },
     onSuccess: async (content) => {
       await invalidate();
       onSaved(`Konten "${content.title}" disimpan`);
@@ -78,12 +102,16 @@ export function useContentMutation({
 
   const update = useMutation({
     mutationFn: ({
-      id,
-      payload,
-    }: {
-      id: string;
-      payload: Partial<ContentPayload>;
-    }) => contentsApi.update(id, payload, token).then((result) => result.data),
+      input,
+      requestToken,
+    }: TokenBoundVariables<{ id: string; payload: Partial<ContentPayload> }>) => {
+      if (!requestToken) {
+        throw new Error("Sesi berakhir. Silakan masuk kembali.");
+      }
+      return contentsApi
+        .update(input.id, input.payload, requestToken)
+        .then((result) => result.data);
+    },
     onSuccess: async (content) => {
       await invalidate();
       onSaved(`Konten "${content.title}" diperbarui`);
@@ -92,8 +120,14 @@ export function useContentMutation({
   });
 
   const remove = useMutation({
-    mutationFn: (id: string) =>
-      contentsApi.remove(id, token).then((result) => result.data),
+    mutationFn: ({ input, requestToken }: TokenBoundVariables<string>) => {
+      if (!requestToken) {
+        throw new Error("Sesi berakhir. Silakan masuk kembali.");
+      }
+      return contentsApi
+        .remove(input, requestToken)
+        .then((result) => result.data);
+    },
     onSuccess: async () => {
       await invalidate();
       onSaved("Konten dihapus");
@@ -101,7 +135,11 @@ export function useContentMutation({
     onError: handleError,
   });
 
-  return { create, update, remove };
+  return {
+    create: bindMutationRequestToken(create, token),
+    update: bindMutationRequestToken(update, token),
+    remove: bindMutationRequestToken(remove, token),
+  };
 }
 
 /** Register/rename/delete a gallery photo and refresh the grid. */
@@ -115,20 +153,37 @@ export function useGalleryMutation({
 
   const invalidate = () => client.invalidateQueries({ queryKey: [GALLERY_KEY] });
 
-  const handleError = (error: unknown) => {
-    if ((error as { status?: number })?.status === 401) onUnauthorized();
-    else onError(error);
+  const handleError = <TInput,>(
+    error: unknown,
+    variables: TokenBoundVariables<TInput>,
+  ) => {
+    const failedToken = extractUnauthorizedToken(error, variables.requestToken);
+    if (failedToken) {
+      onUnauthorized(failedToken);
+    } else {
+      onError(error);
+    }
   };
 
   const create = useMutation({
-    mutationFn: (payload: {
+    mutationFn: ({
+      input,
+      requestToken,
+    }: TokenBoundVariables<{
       url: string;
       key: string;
       name: string;
       mime: string;
       size: number;
       region?: string | null;
-    }) => galleryApi.create(payload, token).then((result) => result.data),
+    }>) => {
+      if (!requestToken) {
+        throw new Error("Sesi berakhir. Silakan masuk kembali.");
+      }
+      return galleryApi
+        .create(input, requestToken)
+        .then((result) => result.data);
+    },
     onSuccess: async () => {
       await invalidate();
       onSaved("Foto ditambahkan ke galeri");
@@ -138,12 +193,19 @@ export function useGalleryMutation({
 
   const update = useMutation({
     mutationFn: ({
-      id,
-      payload,
-    }: {
+      input,
+      requestToken,
+    }: TokenBoundVariables<{
       id: string;
       payload: { name?: string; region?: string | null };
-    }) => galleryApi.update(id, payload, token).then((result) => result.data),
+    }>) => {
+      if (!requestToken) {
+        throw new Error("Sesi berakhir. Silakan masuk kembali.");
+      }
+      return galleryApi
+        .update(input.id, input.payload, requestToken)
+        .then((result) => result.data);
+    },
     onSuccess: async () => {
       await invalidate();
       onSaved("Foto diperbarui");
@@ -152,8 +214,14 @@ export function useGalleryMutation({
   });
 
   const remove = useMutation({
-    mutationFn: (id: string) =>
-      galleryApi.remove(id, token).then((result) => result.data),
+    mutationFn: ({ input, requestToken }: TokenBoundVariables<string>) => {
+      if (!requestToken) {
+        throw new Error("Sesi berakhir. Silakan masuk kembali.");
+      }
+      return galleryApi
+        .remove(input, requestToken)
+        .then((result) => result.data);
+    },
     onSuccess: async () => {
       await invalidate();
       onSaved("Foto dihapus");
@@ -161,5 +229,9 @@ export function useGalleryMutation({
     onError: handleError,
   });
 
-  return { create, update, remove };
+  return {
+    create: bindMutationRequestToken(create, token),
+    update: bindMutationRequestToken(update, token),
+    remove: bindMutationRequestToken(remove, token),
+  };
 }

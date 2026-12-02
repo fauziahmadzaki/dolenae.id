@@ -25,7 +25,9 @@ import {
   useRegisterShellSearch,
   useUrlSearchSync,
 } from "~/features/admin/components/shell-search-context";
+import { PERSISTENT_LOGOUT_WARNING } from "~/features/auth/hooks/auth-store";
 import { useAuth } from "~/features/auth/hooks/use-auth";
+import { runUnauthorizedSessionCleanup } from "~/features/auth/utils/login-flow";
 import { uploadsApi } from "~/features/media/api";
 import { cn } from "~/lib/cn";
 import { exportCsv } from "~/lib/export-csv";
@@ -183,9 +185,17 @@ export function AdminContentPage() {
     auth.isAuthenticated,
   );
 
-  const onUnauthorized = () => {
-    auth.logout();
-    router.replace("/auth/login");
+  const onUnauthorized = async (failedToken?: string) => {
+    await runUnauthorizedSessionCleanup({
+      failedToken,
+      invalidateSession: auth.invalidateSession,
+      onPersistentCleanupFailure: () => {
+        toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+      },
+      onInvalidated: () => {
+        router.replace("/auth/login");
+      },
+    });
   };
   const onError = (error: unknown) =>
     toast({

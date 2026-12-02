@@ -5,7 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, BadgeCheck, Loader2, Mountain, Store } from "lucide-react";
 import { Button } from "~/components/ui/button";
+import { useToast } from "~/components/ui/toaster";
+import { PERSISTENT_LOGOUT_WARNING } from "~/features/auth/hooks/auth-store";
 import { useAuth } from "~/features/auth/hooks/use-auth";
+import { runUnauthorizedSessionCleanup } from "~/features/auth/utils/login-flow";
+import { extractUnauthorizedToken } from "~/features/auth/utils/session-query";
 import {
   useCategories,
   useDestinations,
@@ -30,6 +34,7 @@ import { useDashboardStats } from "./hooks/use-dashboard-stats";
 
 export function DashboardPage() {
   const auth = useAuth();
+  const { toast } = useToast();
   const router = useRouter();
   const [months, setMonths] = useState(12);
 
@@ -57,12 +62,27 @@ export function DashboardPage() {
     if (auth.hydrated && !auth.token) router.replace("/auth/login");
   }, [auth.hydrated, auth.token, router]);
 
+  const invalidateSession = auth.invalidateSession;
+
   useEffect(() => {
-    if (stats.error instanceof ApiError && stats.error.status === 401) {
-      auth.logout();
-      router.replace("/auth/login");
-    }
-  }, [stats.error, auth, router]);
+    const failedToken = extractUnauthorizedToken(stats.error);
+    if (!failedToken) return;
+    let cancelled = false;
+    void runUnauthorizedSessionCleanup({
+      failedToken,
+      invalidateSession,
+      isCancelled: () => cancelled,
+      onPersistentCleanupFailure: () => {
+        toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+      },
+      onInvalidated: () => {
+        router.replace("/auth/login");
+      },
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [stats.error, invalidateSession, router, toast]);
 
   const categoryNameMap = useMemo(() => {
     const map = new Map(

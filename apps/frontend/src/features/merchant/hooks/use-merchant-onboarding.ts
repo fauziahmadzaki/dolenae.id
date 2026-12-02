@@ -48,10 +48,13 @@ export function useMerchantOnboarding() {
   }, [userId]);
 
   const refreshMe = useCallback(async (): Promise<AuthUser | null> => {
-    if (!auth.token) return null;
-    const freshUser = await getMe(auth.token);
-    auth.updateUser(freshUser);
-    return freshUser;
+    const requestToken = auth.token;
+    if (!requestToken) return null;
+    const freshUser = await getMe(requestToken);
+    const applied = await auth.updateUser(freshUser, {
+      expectedToken: requestToken,
+    });
+    return applied ? freshUser : null;
   }, [auth]);
 
   const facilityItems = facilities.data?.data ?? [];

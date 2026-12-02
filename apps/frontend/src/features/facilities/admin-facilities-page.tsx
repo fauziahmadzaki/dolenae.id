@@ -11,7 +11,9 @@ import {
   useRegisterShellSearch,
   useUrlSearchSync,
 } from "~/features/admin/components/shell-search-context";
+import { PERSISTENT_LOGOUT_WARNING } from "~/features/auth/hooks/auth-store";
 import { useAuth } from "~/features/auth/hooks/use-auth";
+import { runUnauthorizedSessionCleanup } from "~/features/auth/utils/login-flow";
 import { useUsers } from "~/features/users/hooks/use-users";
 import { cn } from "~/lib/cn";
 import { exportCsv } from "~/lib/export-csv";
@@ -100,9 +102,17 @@ export function AdminFacilitiesPage() {
   const mutation = useFacilityMutation({
     token: auth.token ?? undefined,
     onSaved: (message) => toast({ title: message, variant: "success" }),
-    onUnauthorized: () => {
-      auth.logout();
-      router.replace("/auth/login");
+    onUnauthorized: async (failedToken) => {
+      await runUnauthorizedSessionCleanup({
+        failedToken,
+        invalidateSession: auth.invalidateSession,
+        onPersistentCleanupFailure: () => {
+          toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+        },
+        onInvalidated: () => {
+          router.replace("/auth/login");
+        },
+      });
     },
     onError: (error) =>
       toast({
@@ -244,9 +254,17 @@ export function AdminFacilitiesPage() {
           token={auth.token}
           onClose={() => setProductFacility(null)}
           onSaved={(message) => toast({ title: message, variant: "success" })}
-          onUnauthorized={() => {
-            auth.logout();
-            router.replace("/auth/login");
+          onUnauthorized={async (failedToken) => {
+            await runUnauthorizedSessionCleanup({
+              failedToken,
+              invalidateSession: auth.invalidateSession,
+              onPersistentCleanupFailure: () => {
+                toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+              },
+              onInvalidated: () => {
+                router.replace("/auth/login");
+              },
+            });
           }}
         />
       )}

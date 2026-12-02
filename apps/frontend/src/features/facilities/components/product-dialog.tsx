@@ -24,7 +24,7 @@ interface ProductDialogProps {
   token: string;
   onClose: () => void;
   onSaved: (message: string) => void;
-  onUnauthorized: () => void;
+  onUnauthorized: (failedToken?: string) => void;
 }
 
 const message = (error: unknown) =>

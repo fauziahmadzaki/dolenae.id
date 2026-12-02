@@ -16,7 +16,10 @@ import { Input } from "~/components/ui/input";
 import { Select } from "~/components/ui/select";
 import { useToast } from "~/components/ui/toaster";
 import { ApiError } from "~/lib/api/types";
+import { PERSISTENT_LOGOUT_WARNING } from "~/features/auth/hooks/auth-store";
 import { useAuth } from "~/features/auth/hooks/use-auth";
+import { runUnauthorizedSessionCleanup } from "~/features/auth/utils/login-flow";
+import { extractUnauthorizedToken } from "~/features/auth/utils/session-query";
 import { cn } from "~/lib/cn";
 import type { GeminiModel } from "./api/ai-settings";
 import {
@@ -70,10 +73,19 @@ export function SettingsPage() {
     "Balas dengan satu kalimat: koneksi berhasil.",
   );
 
-  const handleError = (error: unknown) => {
-    if (error instanceof ApiError && error.status === 401) {
-      auth.logout();
-      router.replace("/auth/login");
+  const handleError = async (error: unknown) => {
+    const failedToken = extractUnauthorizedToken(error);
+    if (failedToken) {
+      await runUnauthorizedSessionCleanup({
+        failedToken,
+        invalidateSession: auth.invalidateSession,
+        onPersistentCleanupFailure: () => {
+          toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+        },
+        onInvalidated: () => {
+          router.replace("/auth/login");
+        },
+      });
       toast({
         title: "Sesi admin berakhir. Silakan masuk lagi.",
         variant: "danger",
@@ -91,15 +103,27 @@ export function SettingsPage() {
     if (auth.hydrated && !auth.token) router.replace("/auth/login");
   }, [auth.hydrated, auth.token, router]);
 
+  const invalidateSession = auth.invalidateSession;
+
   useEffect(() => {
-    if (
-      settings.error instanceof ApiError &&
-      settings.error.status === 401
-    ) {
-      auth.logout();
-      router.replace("/auth/login");
-    }
-  }, [settings.error, auth, router]);
+    const failedToken = extractUnauthorizedToken(settings.error);
+    if (!failedToken) return;
+    let cancelled = false;
+    void runUnauthorizedSessionCleanup({
+      failedToken,
+      invalidateSession,
+      isCancelled: () => cancelled,
+      onPersistentCleanupFailure: () => {
+        toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+      },
+      onInvalidated: () => {
+        router.replace("/auth/login");
+      },
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [settings.error, invalidateSession, router, toast]);
 
   if (!auth.hydrated || !auth.token) {
     return (
@@ -157,7 +181,7 @@ export function SettingsPage() {
       },
       {
         onSuccess: () => setApiKey(""),
-        onError: handleError,
+        onError: (error) => void handleError(error),
       },
     );
   };
@@ -171,7 +195,7 @@ export function SettingsPage() {
           variant: "success",
         });
       },
-      onError: handleError,
+      onError: (error) => void handleError(error),
     });
   };
 
@@ -340,11 +364,11 @@ export function SettingsPage() {
         </div>
 
         <Button
-          onClick={() =>
+          onClick={() => {
             testMutation.mutate(prompt, {
-              onError: handleError,
-            })
-          }
+              onError: (error) => void handleError(error),
+            });
+          }}
           disabled={testMutation.isPending}
         >
           {testMutation.isPending && (

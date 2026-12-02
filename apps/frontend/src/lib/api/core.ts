@@ -77,6 +77,7 @@ export function createApi(baseUrl: string): ApiClient {
         error?.code ?? "UNKNOWN",
         error?.message ?? `Permintaan gagal (${res.status})`,
         error?.details,
+        token?.trim() || undefined,
       );
     }
 

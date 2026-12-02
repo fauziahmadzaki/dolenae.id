@@ -124,6 +124,8 @@ export function MerchantOnboardingPage() {
       return;
     }
 
+    const requestToken = auth.token;
+    if (!requestToken) return;
     setProfileErrors({});
     setSavingProfile(true);
     try {
@@ -134,15 +136,19 @@ export function MerchantOnboardingPage() {
           city: city.trim(),
           bio: bio.trim() ? bio.trim() : null,
         },
-        auth.token,
+        requestToken,
       );
-      auth.updateUser(updated);
-      toast({
-        title: "Profil disimpan",
-        description: "Data kontak usaha Anda berhasil diperbarui.",
-        variant: "success",
+      const applied = await auth.updateUser(updated, {
+        expectedToken: requestToken,
       });
-      setStep(2);
+      if (applied) {
+        toast({
+          title: "Profil disimpan",
+          description: "Data kontak usaha Anda berhasil diperbarui.",
+          variant: "success",
+        });
+        setStep(2);
+      }
     } catch (error) {
       toast({
         title: "Gagal menyimpan profil",

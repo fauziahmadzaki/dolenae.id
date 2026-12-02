@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { ActiveSearchChip } from "~/components/ui/active-search-chip";
 import { Button } from "~/components/ui/button";
+import { useToast } from "~/components/ui/toaster";
 import {
   DataTable,
   DataTablePagination,
@@ -25,7 +26,13 @@ import {
 } from "~/components/ui/data-table";
 import { useRegisterShellSearch } from "~/features/admin/components/shell-search-context";
 import { ApiError } from "~/lib/api/types";
+import { PERSISTENT_LOGOUT_WARNING } from "~/features/auth/hooks/auth-store";
 import { useAuth } from "~/features/auth/hooks/use-auth";
+import { runUnauthorizedSessionCleanup } from "~/features/auth/utils/login-flow";
+import {
+  extractUnauthorizedToken,
+  removeScopedSessionQueries,
+} from "~/features/auth/utils/session-query";
 import { useDashboardStats } from "~/features/dashboard/hooks/use-dashboard-stats";
 import { cn } from "~/lib/cn";
 import { createDebug } from "~/lib/debug";
@@ -72,6 +79,7 @@ const message = (error: unknown) =>
 
 export default function DestinationsPage() {
   const auth = useAuth();
+  const { toast } = useToast();
   const router = useRouter();
   const cache = useQueryClient();
 
@@ -144,17 +152,31 @@ export default function DestinationsPage() {
     if (auth.hydrated && !auth.token) router.replace("/auth/login");
   }, [auth.hydrated, auth.token, router]);
 
+  const invalidateSession = auth.invalidateSession;
+
   useEffect(() => {
-    const unauthorized = [list.error, categories.error].some(
+    const unauthorizedError = [list.error, categories.error].find(
       (error) => error instanceof ApiError && error.status === 401,
     );
-    if (unauthorized) {
-      cache.removeQueries({ queryKey: ["destinations"] });
-      cache.removeQueries({ queryKey: ["categories"] });
-      auth.logout();
-      router.replace("/auth/login");
-    }
-  }, [list.error, categories.error, auth, cache, router]);
+    const failedToken = extractUnauthorizedToken(unauthorizedError);
+    if (!failedToken) return;
+    removeScopedSessionQueries(cache, [["destinations"]], failedToken);
+    let cancelled = false;
+    void runUnauthorizedSessionCleanup({
+      failedToken,
+      invalidateSession,
+      isCancelled: () => cancelled,
+      onPersistentCleanupFailure: () => {
+        toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+      },
+      onInvalidated: () => {
+        router.replace("/auth/login");
+      },
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [list.error, categories.error, invalidateSession, cache, router, toast]);
 
   if (!auth.hydrated || !auth.token) {
     return (
@@ -566,9 +588,18 @@ export default function DestinationsPage() {
           token={auth.token}
           onClose={() => setCategoryMode(null)}
           onSaved={invalidate}
-          onUnauthorized={() => {
-            auth.logout();
-            router.replace("/auth/login");
+          onUnauthorized={async (failedToken) => {
+            removeScopedSessionQueries(cache, [["destinations"]], failedToken);
+            await runUnauthorizedSessionCleanup({
+              failedToken,
+              invalidateSession: auth.invalidateSession,
+              onPersistentCleanupFailure: () => {
+                toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+              },
+              onInvalidated: () => {
+                router.replace("/auth/login");
+              },
+            });
           }}
         />
       )}

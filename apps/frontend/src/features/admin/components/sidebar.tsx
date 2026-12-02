@@ -17,6 +17,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { BrandMark } from "~/components/brand-mark";
+import { useToast } from "~/components/ui/toaster";
+import { PERSISTENT_LOGOUT_WARNING } from "~/features/auth/hooks/auth-store";
 import { useAuth } from "~/features/auth/hooks/use-auth";
 import { useDashboardStats } from "~/features/dashboard/hooks/use-dashboard-stats";
 import { cn } from "~/lib/cn";
@@ -117,6 +119,7 @@ export function Sidebar({
   systemGroupLabel = "SISTEM",
 }: SidebarProps) {
   const { token, user, logout } = useAuth();
+  const { toast } = useToast();
   const router = useRouter();
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
 
@@ -134,9 +137,12 @@ export function Sidebar({
 
   const profileHref = isAdmin ? "/admin/pengaturan" : "/merchant/profil";
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     setAccountMenuOpen(false);
-    logout();
+    const cleared = await logout();
+    if (!cleared) {
+      toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+    }
     router.push("/auth/login");
   };
 
