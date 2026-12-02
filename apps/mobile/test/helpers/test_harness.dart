@@ -9,6 +9,10 @@ import 'package:dolenae_mobile/src/core/error/app_failure.dart';
 import 'package:dolenae_mobile/src/core/result/result.dart';
 import 'package:dolenae_mobile/src/features/ai/data/repositories/ai_repository_impl.dart';
 import 'package:dolenae_mobile/src/features/ai/presentation/controllers/ai_controller.dart';
+import 'package:dolenae_mobile/src/features/app_update/domain/entities/app_version_info.dart';
+import 'package:dolenae_mobile/src/features/app_update/domain/repositories/app_update_repository.dart';
+import 'package:dolenae_mobile/src/features/app_update/presentation/controllers/app_update_controller.dart';
+import 'package:dolenae_mobile/src/features/app_update/presentation/widgets/app_update_gate.dart';
 import 'package:dolenae_mobile/src/features/auth/domain/entities/auth_session.dart';
 import 'package:dolenae_mobile/src/features/auth/domain/repositories/auth_repository.dart';
 import 'package:dolenae_mobile/src/features/auth/presentation/controllers/auth_controller.dart';
@@ -148,6 +152,7 @@ class TestStores {
     String? rememberedEmail,
     CategoryRepository? categoryRepository,
     WeatherRepository? weatherRepository,
+    AppUpdateRepository? appUpdateRepository,
     List<TripPlan>? plans,
     List<Destination>? destinations,
   }) : auth = AuthController(
@@ -181,7 +186,10 @@ class TestStores {
        checklist = ChecklistController(ChecklistRepositoryImpl()),
        weather = WeatherController(
          weatherRepository ?? const _TestWeatherRepository(),
-       );
+       ),
+       appUpdate = AppUpdateController(
+         appUpdateRepository ?? const _TestAppUpdateRepository(),
+       )..initialize();
 
   final AuthController auth;
   final CategoriesController categoriesController;
@@ -196,6 +204,7 @@ class TestStores {
   final PlanController plan;
   final ChecklistController checklist;
   final WeatherController weather;
+  final AppUpdateController appUpdate;
 }
 
 /// Buat controller baru untuk assert terhadap perubahan state di layar.
@@ -328,7 +337,9 @@ class _TestRouteRepository implements RouteRepository {
 /// tidak melempar error saat diuji; semua tujuan lain diarahkan ke [_StubScreen].
 Widget wrapScreen(Widget child, {TestStores? store}) {
   final stores = store ?? TestStores();
+  final navigatorKey = GlobalKey<NavigatorState>();
   final router = GoRouter(
+    navigatorKey: navigatorKey,
     initialLocation: '/',
     routes: [
       GoRoute(path: '/', builder: (_, _) => child),
@@ -432,11 +443,15 @@ Widget wrapScreen(Widget child, {TestStores? store}) {
       ChangeNotifierProvider.value(value: stores.plan),
       ChangeNotifierProvider.value(value: stores.checklist),
       ChangeNotifierProvider.value(value: stores.weather),
+      ChangeNotifierProvider.value(value: stores.appUpdate),
     ],
-    child: MaterialApp.router(
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
-      routerConfig: router,
+    child: AppUpdateGate(
+      navigatorKey: navigatorKey,
+      child: MaterialApp.router(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(),
+        routerConfig: router,
+      ),
     ),
   );
 }
@@ -568,6 +583,43 @@ class _TestWeatherRepository implements WeatherRepository {
   Future<Result<DestinationWeather>> getDestinationWeather(
     String destinationId,
   ) async => Success(DestinationWeather.unavailable(destinationId));
+}
+
+class _TestAppUpdateRepository implements AppUpdateRepository {
+  const _TestAppUpdateRepository();
+
+  static const _installed = InstalledAppVersion(
+    version: '0.1.1',
+    buildNumber: 2,
+  );
+
+  @override
+  Future<InstalledAppVersion> getInstalledVersion() async => _installed;
+
+  @override
+  Future<Result<AppUpdateInfo>> checkForUpdate(
+    InstalledAppVersion installed,
+  ) async => Success(
+    AppUpdateInfo(
+      platform: 'android',
+      installedVersion: installed.version,
+      installedBuild: installed.buildNumber,
+      latestVersion: '0.1.1',
+      latestBuild: 2,
+      minSupportedBuild: 1,
+      updateAvailable: false,
+      forceUpdate: false,
+    ),
+  );
+
+  @override
+  Future<int?> getDismissedBuild() async => null;
+
+  @override
+  Future<void> setDismissedBuild(int buildNumber) async {}
+
+  @override
+  Future<Result<void>> openDownloadUrl(String url) async => const Success(null);
 }
 
 /// Placeholder untuk navigasi yang tidak sedang diuji.

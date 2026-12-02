@@ -30,4 +30,15 @@ abstract final class AppConfig {
   static const googleIosClientId = String.fromEnvironment(
     'GOOGLE_IOS_CLIENT_ID',
   );
+
+  /// Aktifkan Google Maps SDK di Android saat build menyertakan API key.
+  static const googleMapsEnabled = bool.fromEnvironment(
+    'GOOGLE_MAPS_ENABLED',
+    defaultValue: false,
+  );
+
+  static bool get useGoogleMapsOnCurrentPlatform =>
+      googleMapsEnabled &&
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.android;
 }

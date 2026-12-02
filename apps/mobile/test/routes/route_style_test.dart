@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
 import 'package:dolenae_mobile/src/features/routes/presentation/widgets/route_style.dart';
 
 void main() {
@@ -109,6 +110,69 @@ void main() {
       expect(formatRouteSurface('pasir'), 'Pasir');
       expect(formatRouteSurface('campuran'), 'Campuran');
       expect(formatRouteSurface('custom'), 'custom');
+    });
+  });
+
+  group('routeGooglePatterns & nodeMarkerHue', () {
+    test('maps statuses and surfaces to Google Maps PatternItems', () {
+      List<Object> encode(List<gmaps.PatternItem> items) =>
+          items.map((item) => item.toJson()).toList();
+
+      expect(routeGooglePatterns(status: 'terverifikasi'), isEmpty);
+      expect(routeGooglePatterns(status: 'normal', surface: 'aspal'), isEmpty);
+      expect(
+        encode(routeGooglePatterns(status: 'rusak')),
+        encode(<gmaps.PatternItem>[
+          gmaps.PatternItem.dot,
+          gmaps.PatternItem.gap(8),
+        ]),
+      );
+      expect(
+        encode(routeGooglePatterns(status: 'terlarang')),
+        encode(<gmaps.PatternItem>[
+          gmaps.PatternItem.dot,
+          gmaps.PatternItem.gap(8),
+        ]),
+      );
+      expect(
+        encode(routeGooglePatterns(status: 'dalam-perbaikan')),
+        encode(<gmaps.PatternItem>[
+          gmaps.PatternItem.dash(16),
+          gmaps.PatternItem.gap(8),
+        ]),
+      );
+      expect(
+        encode(routeGooglePatterns(status: 'alternatif')),
+        encode(<gmaps.PatternItem>[
+          gmaps.PatternItem.dash(20),
+          gmaps.PatternItem.gap(10),
+        ]),
+      );
+      expect(
+        encode(routeGooglePatterns(status: 'normal', surface: 'setapak')),
+        encode(<gmaps.PatternItem>[
+          gmaps.PatternItem.dash(12),
+          gmaps.PatternItem.gap(8),
+        ]),
+      );
+    });
+
+    test('computes valid hue in [0, 360) for all node types', () {
+      for (final type in const [
+        'basecamp',
+        'gerbang',
+        'parkir',
+        'pos',
+        'sumber-air',
+        'viewpoint',
+        'puncak',
+        'persimpangan',
+        'area-camp',
+        'unknown',
+      ]) {
+        final hue = nodeMarkerHue(type);
+        expect(hue, inInclusiveRange(0.0, 360.0));
+      }
     });
   });
 }

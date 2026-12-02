@@ -17,6 +17,21 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
+    val googleMapsApiKey =
+        (project.findProperty("googleMapsApiKey")?.toString()
+            ?: System.getenv("GOOGLE_MAPS_API_KEY")
+            ?: "")
+    if (
+        googleMapsApiKey.isNotEmpty() &&
+        !Regex("[A-Za-z0-9_-]+").matches(googleMapsApiKey)
+    ) {
+        throw GradleException("Invalid GOOGLE_MAPS_API_KEY format.")
+    }
+
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "id.dolenae.dolenae_mobile"
@@ -30,6 +45,8 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        buildConfigField("int", "LOGICAL_BUILD_NUMBER", "${flutter.versionCode}")
+        manifestPlaceholders["googleMapsApiKey"] = googleMapsApiKey
     }
 
     val keystorePropertiesFile = rootProject.file("key.properties")

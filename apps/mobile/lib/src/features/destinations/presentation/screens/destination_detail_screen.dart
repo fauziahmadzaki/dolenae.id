@@ -21,57 +21,11 @@ import 'package:dolenae_mobile/src/shared/widgets/dn_difficulty_badge.dart';
 import 'package:dolenae_mobile/src/shared/widgets/dn_remote_image.dart';
 import 'package:dolenae_mobile/src/shared/widgets/dn_section_header.dart';
 import 'package:dolenae_mobile/src/shared/widgets/dn_toast.dart';
-import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:dolenae_mobile/src/features/destinations/presentation/widgets/destination_location_map.dart';
 import 'package:dolenae_mobile/src/features/facilities/presentation/widgets/facilities_section.dart';
 import 'package:dolenae_mobile/src/features/plan/presentation/widgets/add_to_plan_sheet.dart';
 import 'package:dolenae_mobile/src/features/routes/presentation/widgets/routes_section.dart';
 import 'package:dolenae_mobile/src/features/weather/presentation/widgets/destination_weather_section.dart';
-
-
-/// Tombol zoom `+`/`-` dan recenter di bawah peta (`65:215`).
-class _MapControls extends StatelessWidget {
-  const _MapControls({
-    required this.onZoomIn,
-    required this.onZoomOut,
-    required this.onRecenter,
-  });
-
-  final VoidCallback onZoomIn;
-  final VoidCallback onZoomOut;
-  final VoidCallback onRecenter;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget button(IconData icon, String tooltip, VoidCallback onTap) {
-      return Material(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          child: SizedBox(
-            width: 44,
-            height: 44,
-            child: Tooltip(
-              message: tooltip,
-              child: Icon(icon, size: 20, color: AppColors.ink),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Row(
-      spacing: AppSpacing.s2,
-      children: [
-        button(AppIcons.plus, 'Perbesar peta', onZoomIn),
-        button(AppIcons.minus, 'Perkecil peta', onZoomOut),
-        button(AppIcons.locateFixed, 'Kembali ke titik destinasi', onRecenter),
-      ],
-    );
-  }
-}
 
 /// Layar Detail Destinasi (Node Figma: 65:215).
 ///
@@ -99,9 +53,6 @@ class DestinationDetailScreen extends StatefulWidget {
 }
 
 class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
-  /// Pengendali peta untuk tombol zoom/recenter (`65:215`).
-  final _mapController = MapController();
-
   @override
   void initState() {
     super.initState();
@@ -117,12 +68,6 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
         unawaited(saved.loadDestinations());
       }
     });
-  }
-
-  @override
-  void dispose() {
-    _mapController.dispose();
-    super.dispose();
   }
 
   @override
@@ -659,78 +604,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
           ),
           if (hasCoords) ...[
             const SizedBox(height: AppSpacing.s3),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadius.lg),
-              child: Container(
-                height: 200,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppRadius.lg),
-                  border: Border.all(color: AppColors.hairline),
-                ),
-                child: FlutterMap(
-                  mapController: _mapController,
-                  options: MapOptions(
-                    initialCenter: LatLng(
-                      destination.latitude!,
-                      destination.longitude!,
-                    ),
-                    initialZoom: 13.0,
-                    interactionOptions: const InteractionOptions(
-                      flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
-                    ),
-                  ),
-                  children: [
-                    TileLayer(
-                      urlTemplate:
-                          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                      userAgentPackageName: 'id.dolenae.mobile',
-                    ),
-                    MarkerLayer(
-                      markers: [
-                        Marker(
-                          point: LatLng(
-                            destination.latitude!,
-                            destination.longitude!,
-                          ),
-                          width: 38,
-                          height: 38,
-                          child: Container(
-                            decoration: const BoxDecoration(
-                              color: AppColors.primary,
-                              shape: BoxShape.circle,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black26,
-                                  blurRadius: 6,
-                                  offset: Offset(0, 3),
-                                ),
-                              ],
-                            ),
-                            child: const Icon(
-                              AppIcons.mapPin,
-                              size: 20,
-                              color: AppColors.onPrimary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.s2),
-            _MapControls(
-              onZoomIn: () =>
-                  _mapController.move(_mapController.camera.center,
-                      (_mapController.camera.zoom + 1).clamp(3, 18)),
-              onZoomOut: () =>
-                  _mapController.move(_mapController.camera.center,
-                      (_mapController.camera.zoom - 1).clamp(3, 18)),
-              onRecenter: () => _mapController.move(
-                LatLng(destination.latitude!, destination.longitude!),
-                13,
-              ),
+            DestinationLocationMap(
+              latitude: destination.latitude!,
+              longitude: destination.longitude!,
+              destinationName: destination.name,
             ),
             if (destination.accessPointName != null) ...[
               const SizedBox(height: AppSpacing.s2),

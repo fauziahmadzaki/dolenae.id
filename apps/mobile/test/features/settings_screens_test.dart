@@ -94,11 +94,12 @@ void main() {
       expect(find.text('Notifikasi'), findsOneWidget);
       expect(find.text('Tema dan bahasa'), findsOneWidget);
       expect(find.text('Privasi dan keamanan'), findsOneWidget);
+      expect(find.text('Cek pembaruan'), findsOneWidget);
       expect(find.text('Bantuan dan FAQ'), findsOneWidget);
       expect(find.text('Kirim masukan'), findsOneWidget);
       expect(find.text('Mode hemat data'), findsOneWidget);
 
-      await scrollTo(tester, find.text('Dolenae.id · versi 1.0.0'));
+      await scrollTo(tester, find.text('Dolenae.id · versi 0.1.1 (2)'));
       expect(find.text('SESI'), findsOneWidget);
       expect(find.text('Keluar'), findsOneWidget);
     });

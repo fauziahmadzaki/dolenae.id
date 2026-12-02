@@ -198,11 +198,37 @@ jobs:
       - name: Build release APK
         env:
           SPLIT_PER_ABI: ${{ inputs.split_per_abi }}
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
         run: |
           set -euo pipefail
-          args=(build apk --release "--dart-define=API_BASE_URL=${API_BASE_URL}")
+          if [[ -n "${GOOGLE_MAPS_API_KEY:-}" ]] && ! [[ "${GOOGLE_MAPS_API_KEY}" =~ ^[A-Za-z0-9_-]+$ ]]; then
+            echo "::error::Invalid GOOGLE_MAPS_API_KEY format."
+            exit 1
+          fi
+          APP_LOGICAL_BUILD="$(python3 - <<'PY'
+          import re, sys, yaml
+          from pathlib import Path
+          doc = yaml.safe_load(Path("pubspec.yaml").read_text(encoding="utf-8"))
+          version = doc.get("version") if isinstance(doc, dict) else None
+          if not isinstance(version, str):
+              print("::error::Invalid version field in pubspec.yaml", file=sys.stderr)
+              sys.exit(1)
+          m = re.fullmatch(r"\d+\.\d+\.\d+\+([1-9]\d*)", version)
+          if not m:
+              print(f"::error::Invalid logical build number in pubspec.yaml: {version!r}", file=sys.stderr)
+              sys.exit(1)
+          print(m.group(1))
+          PY
+          )"
+          args=(build apk --release "--dart-define=API_BASE_URL=${API_BASE_URL}" "--dart-define=APP_LOGICAL_BUILD=${APP_LOGICAL_BUILD}")
           if [[ -n "${GOOGLE_SERVER_CLIENT_ID:-}" ]]; then
             args+=("--dart-define=GOOGLE_SERVER_CLIENT_ID=${GOOGLE_SERVER_CLIENT_ID}")
+          fi
+          if [[ -n "${GOOGLE_MAPS_API_KEY:-}" ]]; then
+            args+=("--dart-define=GOOGLE_MAPS_ENABLED=true")
+            echo "MAPS_PROVIDER=google-maps" >> "$GITHUB_ENV"
+          else
+            echo "MAPS_PROVIDER=osm-fallback" >> "$GITHUB_ENV"
           fi
           if [[ "${SPLIT_PER_ABI:-true}" == "true" ]]; then
             args+=(--split-per-abi)
@@ -232,6 +258,7 @@ jobs:
             echo "- **Commit:** \`${GITHUB_SHA}\`"
             echo "- **API Base URL:** \`${API_BASE_URL}\`"
             echo "- **Signing Mode:** \`${SIGNING_MODE}\`"
+            echo "- **Maps Provider:** \`${MAPS_PROVIDER}\`"
             if [[ "${SIGNING_MODE}" == "debug-fallback" ]]; then
               echo "- **Note:** Built with debug fallback signing. Android Google Sign-In requires a release keystore whose SHA-1 is registered in Google Cloud Console."
             fi

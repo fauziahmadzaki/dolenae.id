@@ -9,6 +9,8 @@ import 'package:dolenae_mobile/src/core/network/api_client.dart';
 import 'package:dolenae_mobile/src/features/ai/data/data_sources/ai_remote_data_source.dart';
 import 'package:dolenae_mobile/src/features/ai/data/repositories/ai_repository_impl.dart';
 import 'package:dolenae_mobile/src/features/ai/domain/repositories/ai_repository.dart';
+import 'package:dolenae_mobile/src/features/app_update/data/repositories/app_update_repository_impl.dart';
+import 'package:dolenae_mobile/src/features/app_update/domain/repositories/app_update_repository.dart';
 import 'package:dolenae_mobile/src/features/auth/data/data_sources/auth_local_data_source.dart';
 import 'package:dolenae_mobile/src/features/auth/data/data_sources/auth_remote_data_source.dart';
 import 'package:dolenae_mobile/src/features/auth/data/data_sources/google_sign_in_source.dart';
@@ -64,6 +66,7 @@ class AppDependencies {
     required this.locationRepository,
     required this.checklistRepository,
     required this.weatherRepository,
+    required this.appUpdateRepository,
   });
 
   factory AppDependencies.create({
@@ -116,6 +119,10 @@ class AppDependencies {
       locationRepository: const LocationRepositoryImpl(),
       checklistRepository: ChecklistRepositoryImpl(),
       weatherRepository: WeatherRepositoryImpl(client),
+      appUpdateRepository: AppUpdateRepositoryImpl(
+        apiClient: client,
+        preferences: prefs,
+      ),
     );
   }
 
@@ -135,4 +142,5 @@ class AppDependencies {
   final LocationRepository locationRepository;
   final ChecklistRepository checklistRepository;
   final WeatherRepository weatherRepository;
+  final AppUpdateRepository appUpdateRepository;
 }
