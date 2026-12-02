@@ -567,7 +567,7 @@ void main() {
 
       await tester.tap(find.text('Cek pembaruan'));
       await tester.pumpAndSettle();
-      expect(find.text('Aplikasi sudah versi terbaru (0.1.1).'), findsOneWidget);
+      expect(find.text('Aplikasi sudah versi terbaru (0.1.2).'), findsOneWidget);
 
       final updateRepo = _FakeAppUpdateRepository(
         dismissedBuild: 3,

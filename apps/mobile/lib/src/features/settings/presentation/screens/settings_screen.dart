@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:dolenae_mobile/src/core/result/result.dart';
 import 'package:dolenae_mobile/src/features/app_update/domain/entities/app_version_info.dart';
 import 'package:dolenae_mobile/src/features/app_update/presentation/controllers/app_update_controller.dart';
+import 'package:dolenae_mobile/src/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:dolenae_mobile/src/features/auth/presentation/widgets/logout_confirmation.dart';
 import 'package:dolenae_mobile/src/features/settings/presentation/controllers/settings_controller.dart';
 import 'package:dolenae_mobile/src/app/theme/app_colors.dart';
@@ -81,6 +82,7 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = context.watch<SettingsController>();
     final appUpdate = context.watch<AppUpdateController>();
+    final user = context.watch<AuthController?>()?.user;
     final settings = store.settings;
 
     return Scaffold(
@@ -105,7 +107,7 @@ class SettingsScreen extends StatelessWidget {
                 SettingsRowTile(
                   label: 'Akun',
                   icon: AppIcons.user,
-                  value: settings.accountName,
+                  value: user?.name ?? 'Belum masuk',
                   onTap: () =>
                       _open(context, onOpenAccount, '/settings/account'),
                 ),

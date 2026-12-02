@@ -426,10 +426,12 @@ class AuthRepositoryImpl implements AuthRepository {
     name: user.name,
     email: user.email,
     role: user.role,
+    provider: user.provider,
     avatarUrl: avatarUrl,
     phone: user.phone,
     city: user.city,
     bio: user.bio,
     emailVerifiedAt: user.emailVerifiedAt,
+    createdAt: user.createdAt,
   );
 }

@@ -24,8 +24,8 @@ import 'package:dolenae_mobile/src/shared/widgets/dn_bottom_nav.dart';
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({
     super.key,
-    this.userName = 'Dimas',
-    this.userEmail = 'dimas@dolenae.id',
+    this.userName = 'Pengguna',
+    this.userEmail = '-',
     this.userRole = 'Wisatawan',
     this.savedCount = 0,
     this.planCount = 0,

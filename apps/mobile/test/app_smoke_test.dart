@@ -297,8 +297,8 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(wrapScreen(const ProfileScreen()));
     expect(find.text('Profil'), findsWidgets);
-    expect(find.text('Dimas'), findsOneWidget);
-    expect(find.text('dimas@dolenae.id'), findsOneWidget);
+    expect(find.text('Pengguna'), findsOneWidget);
+    expect(find.text('-'), findsOneWidget);
     expect(find.text('Wisatawan'), findsOneWidget);
     expect(find.text('Tersimpan'), findsOneWidget);
     // Stat, BottomNav, dan menu memakai label "Rencana".

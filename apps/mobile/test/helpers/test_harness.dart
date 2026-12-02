@@ -589,8 +589,8 @@ class _TestAppUpdateRepository implements AppUpdateRepository {
   const _TestAppUpdateRepository();
 
   static const _installed = InstalledAppVersion(
-    version: '0.1.1',
-    buildNumber: 2,
+    version: '0.1.2',
+    buildNumber: 3,
   );
 
   @override
@@ -604,8 +604,8 @@ class _TestAppUpdateRepository implements AppUpdateRepository {
       platform: 'android',
       installedVersion: installed.version,
       installedBuild: installed.buildNumber,
-      latestVersion: '0.1.1',
-      latestBuild: 2,
+      latestVersion: '0.1.2',
+      latestBuild: 3,
       minSupportedBuild: 1,
       updateAvailable: false,
       forceUpdate: false,

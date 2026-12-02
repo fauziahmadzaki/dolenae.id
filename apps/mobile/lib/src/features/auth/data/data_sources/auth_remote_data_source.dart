@@ -142,6 +142,7 @@ AuthUser _userFromJson(Map<String, dynamic> json) {
     name: json['name'] as String? ?? 'Pengguna',
     email: json['email'] as String? ?? '',
     role: json['role'] as String? ?? 'wisatawan',
+    provider: json['provider'] as String?,
     avatarUrl: json['avatarUrl'] as String?,
     phone: json['phone'] as String?,
     city: json['city'] as String?,
@@ -149,5 +150,6 @@ AuthUser _userFromJson(Map<String, dynamic> json) {
     emailVerifiedAt: DateTime.tryParse(
       json['emailVerifiedAt'] as String? ?? '',
     ),
+    createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
   );
 }
