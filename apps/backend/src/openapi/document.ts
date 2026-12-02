@@ -63,6 +63,29 @@ export const openApiDocument = {
           timestamp: { type: "string", format: "date-time" },
         },
       },
+      AppVersionInfo: {
+        type: "object",
+        required: [
+          "platform",
+          "latestVersion",
+          "latestBuild",
+          "minSupportedBuild",
+          "downloadUrl",
+          "releaseNotes",
+          "updateAvailable",
+          "forceUpdate",
+        ],
+        properties: {
+          platform: { type: "string", enum: ["android", "ios"] },
+          latestVersion: { type: "string", example: "0.1.1" },
+          latestBuild: { type: "integer", example: 2 },
+          minSupportedBuild: { type: "integer", example: 1 },
+          downloadUrl: { type: ["string", "null"], format: "uri" },
+          releaseNotes: { type: ["string", "null"] },
+          updateAvailable: { type: "boolean" },
+          forceUpdate: { type: "boolean" },
+        },
+      },
       AuthUser: {
         type: "object",
         required: ["id", "name", "email", "role", "provider", "createdAt", "updatedAt"],
@@ -795,6 +818,65 @@ export const openApiDocument = {
                     data: { $ref: "#/components/schemas/HealthResponse" },
                   },
                 },
+              },
+            },
+          },
+        },
+      },
+    },
+    "/api/app-version": {
+      get: {
+        tags: ["Meta"],
+        summary: "Mobile app version metadata",
+        description: "Returns latest mobile app version, build number, and update flags.",
+        security: [],
+        parameters: [
+          {
+            name: "platform",
+            in: "query",
+            required: false,
+            schema: { type: "string", enum: ["android", "ios"], default: "android" },
+          },
+          {
+            name: "currentBuild",
+            in: "query",
+            required: false,
+            schema: { type: "integer", minimum: 1, maximum: 999999999 },
+          },
+          {
+            name: "currentVersion",
+            in: "query",
+            required: false,
+            schema: { type: "string", pattern: "^\\d+\\.\\d+\\.\\d+$" },
+          },
+        ],
+        responses: {
+          "200": {
+            description: "Version metadata",
+            headers: {
+              "Cache-Control": {
+                description: "Disables caching of version metadata",
+                schema: { type: "string", example: "no-store" },
+              },
+            },
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["success", "data"],
+                  properties: {
+                    success: { type: "boolean", enum: [true] },
+                    data: { $ref: "#/components/schemas/AppVersionInfo" },
+                  },
+                },
+              },
+            },
+          },
+          "422": {
+            description: "Invalid query parameters",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/ApiError" },
               },
             },
           },

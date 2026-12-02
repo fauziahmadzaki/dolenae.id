@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { aiAdminRouter } from "./ai-admin.route";
 import { aiRouter } from "./ai.route";
+import { appVersionRouter } from "./app-version.route";
 import { authRouter } from "./auth.route";
 import { categoryRouter } from "./category.route";
 import { adminContentRouter, contentRouter } from "./content.route";
@@ -22,6 +23,7 @@ import { weatherRouter } from "./weather.route";
 export const apiRouter = Router();
 
 apiRouter.use("/health", healthRouter);
+apiRouter.use("/app-version", appVersionRouter);
 apiRouter.use("/auth", authRouter);
 apiRouter.use("/users", userRouter);
 apiRouter.use("/categories", categoryRouter);

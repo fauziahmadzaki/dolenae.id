@@ -52,4 +52,13 @@ export const envSchema = z.object({
         return false;
       }
     }, "APP_ENCRYPTION_KEY harus 32 byte dalam base64"),
+  MOBILE_ANDROID_LATEST_VERSION: z
+    .string()
+    .trim()
+    .regex(/^\d+\.\d+\.\d+$/, "MOBILE_ANDROID_LATEST_VERSION harus berformat semver x.y.z")
+    .default("0.1.1"),
+  MOBILE_ANDROID_LATEST_BUILD: z.coerce.number().int().positive().default(2),
+  MOBILE_ANDROID_MIN_SUPPORTED_BUILD: z.coerce.number().int().positive().default(1),
+  MOBILE_ANDROID_DOWNLOAD_URL: z.string().default(""),
+  MOBILE_ANDROID_RELEASE_NOTES: z.string().trim().max(500).default(""),
 });
