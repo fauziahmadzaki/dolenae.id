@@ -2,8 +2,16 @@
 
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  BasemapSwitcher,
+  useLeafletBasemap,
+} from "~/components/map/basemap-control";
 import { cn } from "~/lib/cn";
+import {
+  DEFAULT_GOOGLE_BASEMAP,
+  type GoogleBasemapType,
+} from "~/lib/google-maps";
 import {
   NODE_TYPE_COLORS,
   type RouteSegment,
@@ -47,21 +55,70 @@ export interface RouteMapProps {
   className?: string;
 }
 
-const markerHtml = (node: TrackNode, connectMode: boolean, draft: boolean) => {
+const createNodeMarkerElement = (
+  node: TrackNode,
+  connectMode: boolean,
+  draft: boolean,
+): HTMLDivElement => {
   const color = NODE_TYPE_COLORS[node.type];
-  return `
-    <div data-node-id="${node.id}" style="position:relative;width:24px;height:24px;cursor:pointer;">
-      <span style="display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:9999px;border:2px solid #fff;background:${color};box-shadow:0 1px 4px rgba(0,0,0,.35);${
-        draft ? "outline:2px solid #b5651d;outline-offset:2px;" : ""
-      }">${nodeIconSvg(node.type)}</span>
-      <span style="position:absolute;left:28px;top:50%;transform:translateY(-50%);white-space:nowrap;font:600 10px/1.2 system-ui,sans-serif;background:#fff;border:1px solid #e3e0d6;color:#233;padding:1px 5px;border-radius:4px;">${node.name} · ${node.elevationMeters} m</span>
-      ${
-        connectMode
-          ? `<span class="connect-handle" title="Tarik ke titik lain" style="position:absolute;right:-10px;top:50%;transform:translateY(-50%);width:12px;height:12px;border-radius:9999px;background:#1e3b2e;border:2px solid #fff;cursor:crosshair;box-shadow:0 1px 3px rgba(0,0,0,.35);"></span>`
-          : ""
-      }
-    </div>
-  `;
+  const wrapper = document.createElement("div");
+  wrapper.dataset.nodeId = node.id;
+  wrapper.style.position = "relative";
+  wrapper.style.width = "24px";
+  wrapper.style.height = "24px";
+  wrapper.style.cursor = "pointer";
+
+  const iconSpan = document.createElement("span");
+  iconSpan.style.display = "flex";
+  iconSpan.style.alignItems = "center";
+  iconSpan.style.justifyContent = "center";
+  iconSpan.style.width = "24px";
+  iconSpan.style.height = "24px";
+  iconSpan.style.borderRadius = "9999px";
+  iconSpan.style.border = "2px solid #fff";
+  iconSpan.style.background = color;
+  iconSpan.style.boxShadow = "0 1px 4px rgba(0,0,0,.35)";
+  if (draft) {
+    iconSpan.style.outline = "2px solid #b5651d";
+    iconSpan.style.outlineOffset = "2px";
+  }
+  iconSpan.innerHTML = nodeIconSvg(node.type);
+  wrapper.appendChild(iconSpan);
+
+  const labelSpan = document.createElement("span");
+  labelSpan.style.position = "absolute";
+  labelSpan.style.left = "28px";
+  labelSpan.style.top = "50%";
+  labelSpan.style.transform = "translateY(-50%)";
+  labelSpan.style.whiteSpace = "nowrap";
+  labelSpan.style.font = "600 10px/1.2 system-ui,sans-serif";
+  labelSpan.style.background = "#fff";
+  labelSpan.style.border = "1px solid #e3e0d6";
+  labelSpan.style.color = "#233";
+  labelSpan.style.padding = "1px 5px";
+  labelSpan.style.borderRadius = "4px";
+  labelSpan.textContent = `${node.name} · ${node.elevationMeters} m`;
+  wrapper.appendChild(labelSpan);
+
+  if (connectMode) {
+    const handle = document.createElement("span");
+    handle.className = "connect-handle";
+    handle.title = "Tarik ke titik lain";
+    handle.style.position = "absolute";
+    handle.style.right = "-10px";
+    handle.style.top = "50%";
+    handle.style.transform = "translateY(-50%)";
+    handle.style.width = "12px";
+    handle.style.height = "12px";
+    handle.style.borderRadius = "9999px";
+    handle.style.background = "#1e3b2e";
+    handle.style.border = "2px solid #fff";
+    handle.style.cursor = "crosshair";
+    handle.style.boxShadow = "0 1px 3px rgba(0,0,0,.35)";
+    wrapper.appendChild(handle);
+  }
+
+  return wrapper;
 };
 
 export function RouteMap({
@@ -83,6 +140,15 @@ export function RouteMap({
 }: RouteMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const [mapReady, setMapReady] = useState(false);
+  const [basemapType, setBasemapType] = useState<GoogleBasemapType>(
+    DEFAULT_GOOGLE_BASEMAP,
+  );
+  const { googleActive } = useLeafletBasemap({
+    mapRef,
+    mapReady,
+    basemapType,
+  });
   const segmentLayer = useRef<L.LayerGroup | null>(null);
   const nodeLayer = useRef<L.LayerGroup | null>(null);
   const draftLayer = useRef<L.LayerGroup | null>(null);
@@ -123,12 +189,6 @@ export function RouteMap({
       13,
     );
 
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    }).addTo(map);
-
     segmentLayer.current = L.layerGroup().addTo(map);
     draftLayer.current = L.layerGroup().addTo(map);
     nodeLayer.current = L.layerGroup().addTo(map);
@@ -154,9 +214,11 @@ export function RouteMap({
     });
 
     mapRef.current = map;
+    setMapReady(true);
     setTimeout(() => map.invalidateSize(), 100);
 
     return () => {
+      setMapReady(false);
       map.remove();
       mapRef.current = null;
       segmentLayer.current = null;
@@ -250,7 +312,7 @@ export function RouteMap({
         {
           icon: L.divIcon({
             className: "",
-            html: markerHtml(node, mode === "connect", draft),
+            html: createNodeMarkerElement(node, mode === "connect", draft),
             iconSize: [24, 24],
             iconAnchor: [12, 12],
           }),
@@ -355,6 +417,11 @@ export function RouteMap({
       )}
     >
       <div ref={containerRef} className="h-full w-full" />
+      <BasemapSwitcher
+        value={basemapType}
+        onChange={setBasemapType}
+        visible={googleActive}
+      />
       {overlay}
     </div>
   );

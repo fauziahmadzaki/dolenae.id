@@ -14,6 +14,7 @@ import { parseDestinationWeather } from "~/features/weather/types";
 import { get } from "~/lib/api/server";
 import { ApiError } from "~/lib/api/types";
 import { cn } from "~/lib/cn";
+import { buildDestinationMapUrls } from "~/lib/google-maps";
 import type { DestinationDetail } from "~/types/domain";
 
 const facilityIcons = { accommodation: Bed, transport: Car, food: Utensils };
@@ -49,11 +50,14 @@ export default async function DestinationPage({ params }: { params: Promise<{ id
   const place = [location.regency, location.province].filter(Boolean).join(", ");
   const elevation = elevationMeters == null ? null : `${numbers.format(elevationMeters)} mdpl`;
   const { latitude: lat, longitude: lon } = location;
-  const hasLocation = lat != null && lon != null;
-  const mapUrl = hasLocation ? `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=14/${lat}/${lon}` : null;
-  const mapEmbed = hasLocation
-    ? `https://www.openstreetmap.org/export/embed.html?${new URLSearchParams({ bbox: [lon - 0.025, lat - 0.012, lon + 0.025, lat + 0.012].join(","), layer: "mapnik", marker: `${lat},${lon}` })}`
-    : null;
+  const mapLinks =
+    lat != null && lon != null
+      ? buildDestinationMapUrls({
+          latitude: lat,
+          longitude: lon,
+          apiKey: process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY,
+        })
+      : null;
 
   return (
     <PublicShell compactFooter>
@@ -96,9 +100,27 @@ export default async function DestinationPage({ params }: { params: Promise<{ id
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-xl font-bold">Lokasi</h2>
-              {mapUrl && <a href={mapUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline">Buka di peta <ExternalLink aria-hidden className="size-4" /></a>}
+              {mapLinks && (
+                <a
+                  href={mapLinks.externalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline"
+                >
+                  {mapLinks.provider === "google" ? "Buka di Google Maps" : "Buka di peta"}{" "}
+                  <ExternalLink aria-hidden className="size-4" />
+                </a>
+              )}
             </div>
-            {mapEmbed && <iframe title={`Peta lokasi ${name}`} src={mapEmbed} loading="lazy" className="h-72 w-full rounded-xl border border-hairline bg-canvas-subtle" />}
+            {mapLinks && (
+              <iframe
+                title={`Peta lokasi ${name}`}
+                src={mapLinks.embedUrl}
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+                className="h-72 w-full rounded-xl border border-hairline bg-canvas-subtle"
+              />
+            )}
             <p className="flex items-center gap-2 text-sm"><MapPin aria-hidden className="size-4 shrink-0" />{location.accessPoint ? `Titik akses: ${location.accessPoint}` : place || "Lokasi belum tersedia."}</p>
           </section>
           <section className="space-y-3">

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter, Poppins } from "next/font/google";
+import { AppUpdateNotifier } from "~/components/app-update-notifier";
 import { QueryProvider } from "~/components/providers/query-provider";
 import { ToastProvider } from "~/components/ui/toaster";
 import "./globals.css";
@@ -29,7 +30,10 @@ export default function RootLayout({
     <html lang="id" className={`${inter.variable} ${poppins.variable}`}>
       <body>
         <QueryProvider>
-          <ToastProvider>{children}</ToastProvider>
+          <ToastProvider>
+            {children}
+            <AppUpdateNotifier />
+          </ToastProvider>
         </QueryProvider>
       </body>
     </html>

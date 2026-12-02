@@ -4,8 +4,16 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { Crosshair, LocateFixed, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  BasemapSwitcher,
+  useLeafletBasemap,
+} from "~/components/map/basemap-control";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/cn";
+import {
+  DEFAULT_GOOGLE_BASEMAP,
+  type GoogleBasemapType,
+} from "~/lib/google-maps";
 
 interface MapPickerProps {
   latitude: number | null;
@@ -58,6 +66,15 @@ export function MapPicker({
 }: MapPickerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const [mapReady, setMapReady] = useState(false);
+  const [basemapType, setBasemapType] = useState<GoogleBasemapType>(
+    DEFAULT_GOOGLE_BASEMAP,
+  );
+  const { googleActive } = useLeafletBasemap({
+    mapRef,
+    mapReady,
+    basemapType,
+  });
   const markerRef = useRef<L.Marker | null>(null);
   const referenceMarkerRef = useRef<L.Marker | null>(null);
   const circleRef = useRef<L.Circle | null>(null);
@@ -107,11 +124,6 @@ export function MapPicker({
       zoom: DEFAULT_ZOOM,
       scrollWheelZoom: false,
     });
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    }).addTo(map);
 
     map.on("click", (event: L.LeafletMouseEvent) => {
       place(event.latlng.lat, event.latlng.lng, false);
@@ -119,8 +131,10 @@ export function MapPicker({
     });
 
     mapRef.current = map;
+    setMapReady(true);
 
     return () => {
+      setMapReady(false);
       map.remove();
       mapRef.current = null;
       markerRef.current = null;
@@ -241,6 +255,11 @@ export function MapPicker({
     <div className={cn("space-y-2", className)}>
       <div className="relative z-0 overflow-hidden rounded-lg border border-hairline">
         <div ref={containerRef} className="h-[320px] w-full bg-canvas-subtle" />
+        <BasemapSwitcher
+          value={basemapType}
+          onChange={setBasemapType}
+          visible={googleActive}
+        />
 
         <div className="absolute right-3 top-3 z-[1000] flex flex-col gap-2">
           <Button
