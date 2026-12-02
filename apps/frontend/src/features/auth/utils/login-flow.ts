@@ -202,20 +202,20 @@ export function getUserInitials(name: unknown): string {
 
 function decodeBase64UrlJson(segment: string): Record<string, unknown> | null {
   try {
-    let jsonText: string;
-    if (typeof Buffer === "function") {
-      jsonText = Buffer.from(segment, "base64url").toString("utf8");
-    } else if (typeof atob === "function") {
-      const base64 = segment.replace(/-/g, "+").replace(/_/g, "/");
-      const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
-      const binary = atob(padded);
-      const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-      jsonText = new TextDecoder().decode(bytes);
-    } else {
+    if (!/^[A-Za-z0-9_-]+$/.test(segment) || segment.length % 4 === 1) {
       return null;
     }
+    if (typeof atob !== "function") {
+      return null;
+    }
+    const base64 = segment.replace(/-/g, "+").replace(/_/g, "/");
+    const padLen = (4 - (base64.length % 4)) % 4;
+    const padded = base64 + "=".repeat(padLen);
+    const binary = atob(padded);
+    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+    const jsonText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     const parsed = JSON.parse(jsonText);
-    return parsed && typeof parsed === "object"
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
       ? (parsed as Record<string, unknown>)
       : null;
   } catch {

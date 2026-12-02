@@ -2346,4 +2346,79 @@ describe("Web Locks cross-tab serialization & Contract #3", () => {
       (globalThis as { window?: unknown }).window = prevWindow;
     }
   });
+
+  it("decodes JWTs without Buffer.from(..., 'base64url') across mod-4 lengths, '-', '_', and UTF-8", async () => {
+    const locks = makeMockLockManager();
+    const local = makeFakeStorage();
+    const session = makeFakeStorage();
+    const user = makeTestUser("u-utf8", "Bromo 🌋 Café");
+
+    const origBufferFrom = Buffer.from;
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {
+      sessionStorage: session,
+      localStorage: local,
+      navigator: { locks },
+    };
+
+    // Simulate Turbopack's buffer v5 browser polyfill that throws on "base64url"
+    (Buffer as unknown as { from: typeof Buffer.from }).from = ((
+      value: unknown,
+      encoding?: BufferEncoding,
+    ) => {
+      if ((encoding as string) === "base64url") {
+        throw new TypeError("Unknown encoding: base64url");
+      }
+      return (origBufferFrom as (v: unknown, e?: BufferEncoding) => Buffer).call(
+        Buffer,
+        value,
+        encoding,
+      );
+    }) as typeof Buffer.from;
+
+    try {
+      const futureExp = Math.floor(Date.now() / 1000) + 3600;
+      const header = origBufferFrom(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+
+      // Craft payloads with mod 4 === 0, 2, 3 including '-', '_' (via 0xFB/0xFF-producing bytes/UTF-8) and multi-byte UTF-8
+      const tags = ["a", "ab", "abc", "Gunung Bromo 🌋 café ?>?"];
+      const mods = new Set<number>();
+      for (const tag of tags) {
+        const payloadObj = { sub: "u-utf8", note: tag, bin: "\u00fb\u00ff\u00fe", exp: futureExp };
+        const seg = origBufferFrom(JSON.stringify(payloadObj), "utf8").toString("base64url");
+        mods.add(seg.length % 4);
+        const jwt = `${header}.${seg}.sig`;
+        assert.equal(isJwtTokenExpired(jwt), false);
+        await useAuthStore.getState().setSession({ token: jwt, user }, true);
+        assert.equal(useAuthStore.getState().token, jwt);
+        assert.equal(readSession()?.token, jwt);
+      }
+      // Ensure we exercised all valid Base64URL remainder lengths (0, 2, 3)
+      assert.equal(mods.has(0) && mods.has(2) && mods.has(3), true);
+    } finally {
+      (Buffer as unknown as { from: typeof Buffer.from }).from = origBufferFrom;
+      useAuthStore.setState({ token: null, user: null, storageKind: null, hydrated: false });
+      if (prevWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prevWindow;
+      }
+    }
+  });
+
+  it("rejects malformed Base64URL, invalid UTF-8 sequences, and non-object JSON arrays in JWT payload", () => {
+    const header = Buffer.from(JSON.stringify({ alg: "HS256" })).toString("base64url");
+    // length % 4 === 1 (5 chars)
+    assert.equal(isJwtTokenExpired(`${header}.abcde.sig`), true);
+    // standard base64 chars '+', '/', '='
+    assert.equal(isJwtTokenExpired(`${header}.eyJleHAiOjk5OTk5OTk5OTl9+.sig`), true);
+    assert.equal(isJwtTokenExpired(`${header}.eyJleHAiOjk5OTk5OTk5OTl9/.sig`), true);
+    assert.equal(isJwtTokenExpired(`${header}.eyJleHAiOjk5OTk5OTk5OTl9=.sig`), true);
+    // invalid UTF-8 byte sequence (0xff 0xfe)
+    const badUtf8 = Buffer.from([0xff, 0xfe, 0xfd]).toString("base64url");
+    assert.equal(isJwtTokenExpired(`${header}.${badUtf8}.sig`), true);
+    // valid JSON array [123] instead of plain object
+    const arrayPayload = Buffer.from("[123]").toString("base64url");
+    assert.equal(isJwtTokenExpired(`${header}.${arrayPayload}.sig`), true);
+  });
 });
