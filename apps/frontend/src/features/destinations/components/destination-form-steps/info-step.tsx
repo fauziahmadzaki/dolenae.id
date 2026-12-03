@@ -11,6 +11,7 @@ export function InfoStep({ values, errors, set }: StepProps) {
             id="name"
             placeholder="mis. Gunung Bromo"
             aria-invalid={!!errors.name}
+            aria-describedby={errors.name ? "name-error" : undefined}
             value={values.name}
             onChange={(event) => set("name", event.target.value)}
           />
@@ -27,6 +28,7 @@ export function InfoStep({ values, errors, set }: StepProps) {
           id="slug"
           placeholder="gunung-bromo"
           aria-invalid={!!errors.slug}
+          aria-describedby={errors.slug ? "slug-error" : "slug-hint"}
           value={values.slug}
           onChange={(event) => set("slug", event.target.value)}
         />
@@ -35,6 +37,8 @@ export function InfoStep({ values, errors, set }: StepProps) {
         <Input
           id="tagline"
           placeholder="Satu kalimat yang menggambarkan destinasi"
+          aria-invalid={Boolean(errors.tagline)}
+          aria-describedby={errors.tagline ? "tagline-error" : undefined}
           value={values.tagline}
           onChange={(event) => set("tagline", event.target.value)}
         />
@@ -51,6 +55,10 @@ export function InfoStep({ values, errors, set }: StepProps) {
             rows={6}
             className={textareaClass}
             placeholder="Ceritakan lanskap, pengalaman, dan hal khas destinasi ini."
+            aria-invalid={Boolean(errors.description)}
+            aria-describedby={
+              errors.description ? "description-error" : undefined
+            }
             value={values.description}
             onChange={(event) => set("description", event.target.value)}
           />

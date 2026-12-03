@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Bed, Car, ExternalLink, MapPin, Utensils } from "lucide-react";
 import { z } from "zod";
 import { difficultyLabels } from "~/features/destinations/schema";
+import { PublicSimaksiCard } from "~/features/destinations/components/public-simaksi-card";
 import { categoryLabels, type Facility } from "~/features/facilities/types";
 import { CatalogMedia } from "~/features/public/catalog-media";
 import { container, PublicShell } from "~/features/public/page-shell";
@@ -155,6 +156,7 @@ export default async function DestinationPage({ params }: { params: Promise<{ id
         </div>
         <aside className="space-y-4">
           <DestinationWeatherAlerts weather={weather} />
+          <PublicSimaksiCard simaksi={destination.simaksi} />
           <section className="space-y-3 rounded-2xl border border-hairline bg-canvas-subtle p-6">
             <h2 className="text-xl font-bold">Info kunjungan</h2>
             <dl className="space-y-3 border-t border-hairline pt-4 text-sm">

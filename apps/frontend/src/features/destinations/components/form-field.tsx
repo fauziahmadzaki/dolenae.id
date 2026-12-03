@@ -28,9 +28,17 @@ export function Field({
         {optional && <span className="font-normal text-body">(opsional)</span>}
       </label>
       {children}
-      {hint && !error && <p className="text-xs text-body">{hint}</p>}
+      {hint && !error && (
+        <p id={htmlFor ? `${htmlFor}-hint` : undefined} className="text-xs text-body">
+          {hint}
+        </p>
+      )}
       {error && (
-        <p role="alert" className="text-xs text-danger">
+        <p
+          id={htmlFor ? `${htmlFor}-error` : undefined}
+          role="alert"
+          className="text-xs text-danger"
+        >
           {error}
         </p>
       )}

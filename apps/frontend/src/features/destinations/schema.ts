@@ -1,8 +1,11 @@
 import { z } from "zod";
+import { isSafePublicHttpsUrl } from "~/lib/url";
 import type {
   CategoryType,
+  DestinationSimaksi,
   DestinationStatus,
   Difficulty,
+  SimaksiExtractionDraft,
 } from "~/types/domain";
 
 export const difficultyLabels: Record<Difficulty, string> = {
@@ -74,6 +77,36 @@ const numberField = (label: string, min: number, max: number, integer = false) =
     );
   }, `${label} harus angka ${min}–${max}`);
 
+const parseRequirementLines = (value: string): string[] => {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of value.split(/\r?\n/)) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+  }
+  return result;
+};
+
+const simaksiUrlField = z
+  .string()
+  .trim()
+  .max(500, "Link portal maksimal 500 karakter")
+  .refine(
+    (value) => value === "" || isSafePublicHttpsUrl(value),
+    "Gunakan tautan HTTPS publik yang valid (tanpa localhost/IP lokal)",
+  );
+
+const simaksiRequirementsField = z
+  .string()
+  .refine((value) => {
+    const lines = parseRequirementLines(value);
+    return lines.length <= 20 && lines.every((line) => line.length <= 200);
+  }, "Maksimal 20 syarat dan masing-masing maksimal 200 karakter");
+
 /** Form payload (everything as strings for easy controlled inputs). */
 export const destinationFormSchema = z.object({
   name: z.string().trim().min(2, "Nama minimal 2 karakter").max(120),
@@ -105,6 +138,16 @@ export const destinationFormSchema = z.object({
   elevationMeters: numberField("Ketinggian", -500, 9000, true),
   images: z.array(z.string().trim().min(1).max(2000)).max(20),
   guideRequired: z.boolean(),
+  simaksiRequired: z.boolean(),
+  simaksiUrl: simaksiUrlField,
+  simaksiProvider: z.string().trim().max(160, "Pengelola maksimal 160 karakter"),
+  simaksiFeeWeekday: numberField("Tarif hari kerja", 0, 100_000_000, true),
+  simaksiFeeWeekend: numberField("Tarif akhir pekan", 0, 100_000_000, true),
+  simaksiQuotaInfo: z.string().trim().max(240, "Info kuota maksimal 240 karakter"),
+  simaksiRequirements: simaksiRequirementsField,
+  simaksiNotes: z.string().trim().max(2000, "Catatan maksimal 2000 karakter"),
+  simaksiVerified: z.boolean(),
+  simaksiVerifiedAt: z.string(),
 });
 
 export type DestinationForm = z.infer<typeof destinationFormSchema>;
@@ -132,6 +175,16 @@ export const emptyDestinationForm: DestinationForm = {
   elevationMeters: "",
   images: [],
   guideRequired: false,
+  simaksiRequired: false,
+  simaksiUrl: "",
+  simaksiProvider: "",
+  simaksiFeeWeekday: "",
+  simaksiFeeWeekend: "",
+  simaksiQuotaInfo: "",
+  simaksiRequirements: "",
+  simaksiNotes: "",
+  simaksiVerified: false,
+  simaksiVerifiedAt: "",
 };
 
 const splitList = (value: string): string[] =>
@@ -175,6 +228,19 @@ export function toDestinationPayload(form: DestinationForm) {
     elevationMeters: toNumber(form.elevationMeters),
     images: form.images.map((image) => image.trim()).filter(Boolean),
     guideRequired: form.guideRequired,
+    simaksi: {
+      required: form.simaksiRequired,
+      url: toText(form.simaksiUrl),
+      provider: toText(form.simaksiProvider),
+      feeWeekday: toNumber(form.simaksiFeeWeekday),
+      feeWeekend: toNumber(form.simaksiFeeWeekend),
+      quotaInfo: toText(form.simaksiQuotaInfo),
+      requirements: parseRequirementLines(form.simaksiRequirements),
+      notes: toText(form.simaksiNotes),
+      verifiedAt: form.simaksiVerified
+        ? form.simaksiVerifiedAt.trim() || new Date().toISOString()
+        : null,
+    },
   };
 }
 
@@ -206,10 +272,12 @@ export function toDestinationForm(detail: {
   elevationMeters: number | null;
   images: string[];
   guideRequired: boolean;
+  simaksi?: DestinationSimaksi | null;
 }): DestinationForm {
   const join = (values: string[]) => values.join(", ");
   const text = (value: string | null) => value ?? "";
   const num = (value: number | null) => (value === null ? "" : String(value));
+  const simaksi = detail.simaksi;
 
   return {
     name: detail.name,
@@ -234,6 +302,84 @@ export function toDestinationForm(detail: {
     elevationMeters: num(detail.elevationMeters),
     images: detail.images,
     guideRequired: detail.guideRequired,
+    simaksiRequired: simaksi?.required ?? false,
+    simaksiUrl: text(simaksi?.url ?? null),
+    simaksiProvider: text(simaksi?.provider ?? null),
+    simaksiFeeWeekday: num(simaksi?.feeWeekday ?? null),
+    simaksiFeeWeekend: num(simaksi?.feeWeekend ?? null),
+    simaksiQuotaInfo: text(simaksi?.quotaInfo ?? null),
+    simaksiRequirements: (simaksi?.requirements ?? []).join("\n"),
+    simaksiNotes: text(simaksi?.notes ?? null),
+    simaksiVerified: Boolean(simaksi?.verifiedAt),
+    simaksiVerifiedAt: text(simaksi?.verifiedAt ?? null),
+  };
+}
+
+/**
+ * Apply Gemini extraction draft onto the destination form.
+ * Always resets verification flags so the admin consciously verifies before saving.
+ */
+export function applySimaksiDraftToForm(
+  prev: DestinationForm,
+  draft: SimaksiExtractionDraft,
+): DestinationForm {
+  return {
+    ...prev,
+    simaksiRequired: draft.required,
+    simaksiUrl: draft.url ?? "",
+    simaksiProvider: draft.provider ?? "",
+    simaksiFeeWeekday:
+      draft.feeWeekday == null ? "" : String(draft.feeWeekday),
+    simaksiFeeWeekend:
+      draft.feeWeekend == null ? "" : String(draft.feeWeekend),
+    simaksiQuotaInfo: draft.quotaInfo ?? "",
+    simaksiRequirements: draft.requirements.join("\n"),
+    simaksiNotes: draft.notes ?? "",
+    simaksiVerified: false,
+    simaksiVerifiedAt: "",
+  };
+}
+
+export function resolveFirstInvalidStepField<StepKey extends string>(
+  fieldErrors: Partial<Record<keyof DestinationForm, string>>,
+  steps: readonly { key: StepKey }[],
+  stepFields: Record<StepKey, readonly (keyof DestinationForm)[]>,
+  preferredStep?: number,
+): {
+  targetStep: number;
+  firstKey: keyof DestinationForm;
+  firstMessage: string;
+} | null {
+  const stepHasError = (index: number): boolean => {
+    const entry = steps[index];
+    if (!entry) return false;
+    return stepFields[entry.key].some((field) => Boolean(fieldErrors[field]));
+  };
+
+  let targetStep = -1;
+  if (
+    preferredStep !== undefined &&
+    preferredStep >= 0 &&
+    preferredStep < steps.length &&
+    stepHasError(preferredStep)
+  ) {
+    targetStep = preferredStep;
+  } else {
+    targetStep = steps.findIndex((_, index) => stepHasError(index));
+  }
+
+  if (targetStep < 0) return null;
+
+  const targetKey = steps[targetStep]!.key;
+  const firstKey = stepFields[targetKey].find((field) =>
+    Boolean(fieldErrors[field]),
+  );
+  if (!firstKey) return null;
+
+  return {
+    targetStep,
+    firstKey,
+    firstMessage: fieldErrors[firstKey]!,
   };
 }
 

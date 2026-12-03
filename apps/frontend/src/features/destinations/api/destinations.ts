@@ -1,5 +1,10 @@
 import { del, get, patch, post } from "~/lib/api/client";
-import type { Category, Destination, DestinationDetail } from "~/types/domain";
+import type {
+  Category,
+  Destination,
+  DestinationDetail,
+  SimaksiExtractionResult,
+} from "~/types/domain";
 
 export interface DestinationListQuery {
   page?: number;
@@ -51,7 +56,41 @@ export const destinationsApi = {
 
   remove: (id: string, token?: string) =>
     del<void>(`/destinations/${id}`, { token }),
+
+  extractSimaksi: (
+    input: { file?: File | null; text?: string; destinationName?: string },
+    token?: string,
+    signal?: AbortSignal,
+  ) => extractSimaksi(input, token, signal),
 };
+
+export function extractSimaksi(
+  input: { file?: File | null; text?: string; destinationName?: string },
+  token?: string,
+  signal?: AbortSignal,
+) {
+  if (input.file) {
+    const form = new FormData();
+    form.append("file", input.file);
+    if (input.text?.trim()) form.append("text", input.text.trim());
+    if (input.destinationName?.trim()) {
+      form.append("destinationName", input.destinationName.trim());
+    }
+    return post<SimaksiExtractionResult>("/admin/ai/extract-simaksi", form, {
+      token,
+      signal,
+    });
+  }
+
+  return post<SimaksiExtractionResult>(
+    "/admin/ai/extract-simaksi",
+    {
+      text: input.text?.trim() || undefined,
+      destinationName: input.destinationName?.trim() || undefined,
+    },
+    { token, signal },
+  );
+}
 
 /** Admin category endpoints (`/api/categories`). */
 export const categoriesApi = {

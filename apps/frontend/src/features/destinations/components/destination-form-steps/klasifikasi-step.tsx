@@ -139,6 +139,10 @@ export function KlasifikasiStep({
             id="elevationMeters"
             inputMode="numeric"
             placeholder="2329"
+            aria-invalid={Boolean(errors.elevationMeters)}
+            aria-describedby={
+              errors.elevationMeters ? "elevationMeters-error" : undefined
+            }
             value={values.elevationMeters}
             onChange={(event) => set("elevationMeters", event.target.value)}
           />
@@ -152,6 +156,10 @@ export function KlasifikasiStep({
           <Input
             id="bestSeason"
             placeholder="April – Oktober"
+            aria-invalid={Boolean(errors.bestSeason)}
+            aria-describedby={
+              errors.bestSeason ? "bestSeason-error" : undefined
+            }
             value={values.bestSeason}
             onChange={(event) => set("bestSeason", event.target.value)}
           />
@@ -160,6 +168,8 @@ export function KlasifikasiStep({
           <Input
             id="tags"
             placeholder="sunrise, kawah"
+            aria-invalid={Boolean(errors.tags)}
+            aria-describedby={errors.tags ? "tags-error" : undefined}
             value={values.tags}
             onChange={(event) => set("tags", event.target.value)}
           />

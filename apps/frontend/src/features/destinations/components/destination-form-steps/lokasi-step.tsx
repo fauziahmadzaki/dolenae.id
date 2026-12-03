@@ -223,6 +223,10 @@ export function LokasiStep({ values, errors, set }: StepProps) {
           <Input
             id="accessPoint"
             placeholder="Cemoro Lawang"
+            aria-invalid={Boolean(errors.accessPoint)}
+            aria-describedby={
+              errors.accessPoint ? "accessPoint-error" : undefined
+            }
             value={values.accessPoint}
             onChange={(event) => set("accessPoint", event.target.value)}
           />
@@ -241,6 +245,10 @@ export function LokasiStep({ values, errors, set }: StepProps) {
                 id="latitude"
                 inputMode="decimal"
                 placeholder="-7.9425"
+                aria-invalid={Boolean(errors.latitude)}
+                aria-describedby={
+                  errors.latitude ? "latitude-error" : undefined
+                }
                 value={values.latitude}
                 onChange={(event) => set("latitude", event.target.value)}
               />
@@ -255,6 +263,10 @@ export function LokasiStep({ values, errors, set }: StepProps) {
                 id="longitude"
                 inputMode="decimal"
                 placeholder="112.9530"
+                aria-invalid={Boolean(errors.longitude)}
+                aria-describedby={
+                  errors.longitude ? "longitude-error" : undefined
+                }
                 value={values.longitude}
                 onChange={(event) => set("longitude", event.target.value)}
               />
@@ -277,6 +289,10 @@ export function LokasiStep({ values, errors, set }: StepProps) {
               rows={4}
               className={textareaClass}
               placeholder="Rute jalan, kondisi kendaraan, dan tips menuju lokasi."
+              aria-invalid={Boolean(errors.accessDescription)}
+              aria-describedby={
+                errors.accessDescription ? "accessDescription-error" : undefined
+              }
               value={values.accessDescription}
               onChange={(event) => set("accessDescription", event.target.value)}
             />
@@ -334,6 +350,10 @@ export function LokasiStep({ values, errors, set }: StepProps) {
           <Input
             id="accessDuration"
             placeholder="≈ 4 jam dari Malang"
+            aria-invalid={Boolean(errors.accessDuration)}
+            aria-describedby={
+              errors.accessDuration ? "accessDuration-error" : undefined
+            }
             value={values.accessDuration}
             onChange={(event) => set("accessDuration", event.target.value)}
           />
@@ -348,6 +368,10 @@ export function LokasiStep({ values, errors, set }: StepProps) {
             id="accessDistanceKm"
             inputMode="decimal"
             placeholder="140"
+            aria-invalid={Boolean(errors.accessDistanceKm)}
+            aria-describedby={
+              errors.accessDistanceKm ? "accessDistanceKm-error" : undefined
+            }
             value={values.accessDistanceKm}
             onChange={(event) => set("accessDistanceKm", event.target.value)}
           />

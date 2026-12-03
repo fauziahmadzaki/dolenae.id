@@ -98,6 +98,18 @@ export function MediaStep({
           <p>
             {values.categoryIds.length} kategori · {values.images.length} foto
           </p>
+          <p>
+            {values.simaksiRequired
+              ? values.simaksiUrl.trim()
+                ? "SIMAKSI: Wajib · Portal resmi aktif"
+                : "SIMAKSI: Wajib · Portal belum diisi"
+              : values.simaksiUrl.trim() ||
+                  values.simaksiProvider.trim() ||
+                  values.simaksiFeeWeekday.trim() ||
+                  values.simaksiFeeWeekend.trim()
+                ? "SIMAKSI: Opsional · Info tersedia"
+                : "SIMAKSI: Tidak wajib"}
+          </p>
         </div>
       </div>
     </div>

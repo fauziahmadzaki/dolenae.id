@@ -42,6 +42,53 @@ export interface DestinationAccess {
   distanceKm: number | null;
 }
 
+export interface DestinationSimaksi {
+  required: boolean;
+  url: string | null;
+  provider: string | null;
+  feeWeekday: number | null;
+  feeWeekend: number | null;
+  quotaInfo: string | null;
+  requirements: string[];
+  notes: string | null;
+  verifiedAt: string | null;
+}
+
+export interface SimaksiExtractionDraft {
+  required: boolean;
+  url: string | null;
+  provider: string | null;
+  feeWeekday: number | null;
+  feeWeekend: number | null;
+  quotaInfo: string | null;
+  requirements: string[];
+  notes: string | null;
+}
+
+export interface SimaksiExtractionResult {
+  extracted: SimaksiExtractionDraft;
+  confidence: "high" | "medium" | "low";
+  warnings: string[];
+  model: string;
+  latencyMs: number;
+}
+
+export function hasSimaksiInfo(
+  simaksi?: DestinationSimaksi | null,
+): boolean {
+  if (!simaksi) return false;
+  return Boolean(
+    simaksi.required ||
+      simaksi.url ||
+      simaksi.provider ||
+      simaksi.feeWeekday != null ||
+      simaksi.feeWeekend != null ||
+      simaksi.quotaInfo ||
+      simaksi.requirements.length > 0 ||
+      simaksi.notes,
+  );
+}
+
 export interface Destination {
   id: string;
   name: string;
@@ -58,6 +105,7 @@ export interface Destination {
   elevationMeters: number | null;
   images: string[];
   guideRequired: boolean;
+  simaksi?: DestinationSimaksi;
   status: DestinationStatus;
   verified: boolean;
   categoryIds: string[];
