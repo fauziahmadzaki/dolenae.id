@@ -11,6 +11,12 @@ abstract final class FacilityModel {
       return value;
     }
 
+    String? nullableText(String key, [String? altKey]) {
+      final raw = json[key] ?? (altKey != null ? json[altKey] : null);
+      if (raw is! String) return null;
+      final trimmed = raw.trim();
+      return trimmed.isEmpty ? null : trimmed;
+    }
     int? money(String key) => (json[key] as num?)?.toInt();
 
     final location = (json['location'] as Map?)?.cast<String, dynamic>() ?? {};
@@ -38,6 +44,8 @@ abstract final class FacilityModel {
       contact: text('contact'),
       contactEmail: text('contactEmail'),
       website: text('website'),
+      googlePlaceId: nullableText('googlePlaceId', 'google_place_id'),
+      googleMapsUrl: nullableText('googleMapsUrl', 'google_maps_url'),
       bannerUrl: text('bannerUrl'),
       status: text('status').isEmpty ? 'published' : text('status'),
       products: products,

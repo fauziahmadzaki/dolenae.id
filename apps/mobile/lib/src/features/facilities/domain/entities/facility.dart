@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:dolenae_mobile/src/core/utils/formatters.dart';
+import 'package:dolenae_mobile/src/core/utils/public_https_url.dart';
 
 /// Kategori fasilitas (selaras `facility_category` backend).
 enum FacilityCategory { penginapan, transportasi, makanan }
@@ -45,6 +46,8 @@ class Facility {
     this.contact = '',
     this.contactEmail = '',
     this.website = '',
+    this.googlePlaceId,
+    this.googleMapsUrl,
     this.bannerUrl = '',
     this.status = 'published',
     this.products = const [],
@@ -64,9 +67,17 @@ class Facility {
   final String contact;
   final String contactEmail;
   final String website;
+  final String? googlePlaceId;
+  final String? googleMapsUrl;
   final String bannerUrl;
   final String status;
   final List<FacilityProduct> products;
+
+  Uri? get resolvedGoogleMapsUri =>
+      tryParsePublicHttpsUri(googleMapsUrl) ??
+      buildGoogleMapsPlaceUri(googlePlaceId);
+
+  Uri? get resolvedWebsiteUri => tryParsePublicHttpsUri(website);
 
   bool get verified => status == 'published';
 

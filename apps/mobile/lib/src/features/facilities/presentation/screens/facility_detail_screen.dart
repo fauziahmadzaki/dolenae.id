@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:dolenae_mobile/src/app/theme/app_colors.dart';
 import 'package:dolenae_mobile/src/app/theme/app_radius.dart';
@@ -25,12 +26,14 @@ class FacilityDetailScreen extends StatefulWidget {
     this.onSave,
     this.onContact,
     this.onBack,
+    this.onOpenUrl,
   });
 
   final String facilityId;
   final VoidCallback? onSave;
   final VoidCallback? onContact;
   final VoidCallback? onBack;
+  final Future<bool> Function(Uri uri)? onOpenUrl;
 
   @override
   State<FacilityDetailScreen> createState() => _FacilityDetailScreenState();
@@ -62,6 +65,26 @@ class _FacilityDetailScreenState extends State<FacilityDetailScreen> {
     FacilityCategory.transportasi => AppIcons.car,
     FacilityCategory.makanan => AppIcons.utensils,
   };
+
+  Future<void> _openExternalUri(BuildContext context, Uri uri) async {
+    var opened = false;
+    try {
+      opened = widget.onOpenUrl != null
+          ? await widget.onOpenUrl!(uri)
+          : await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      opened = false;
+    }
+    if (!opened && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Tautan tidak dapat dibuka. Periksa browser atau koneksi Anda.',
+          ),
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -295,6 +318,17 @@ class _FacilityDetailScreenState extends State<FacilityDetailScreen> {
                             ),
                           ),
                         ],
+                        if (facility.resolvedGoogleMapsUri != null ||
+                            facility.resolvedWebsiteUri != null) ...[
+                          const SizedBox(height: AppSpacing.s5),
+                          Text('TAUTAN & LOKASI', style: AppTextStyles.overline),
+                          const SizedBox(height: AppSpacing.s2),
+                          _ExternalLinksCard(
+                            googleMapsUri: facility.resolvedGoogleMapsUri,
+                            websiteUri: facility.resolvedWebsiteUri,
+                            onTapUri: (uri) => _openExternalUri(context, uri),
+                          ),
+                        ],
                         if (facility.products.isNotEmpty) ...[
                           const SizedBox(height: AppSpacing.s5),
                           Text('PRODUK', style: AppTextStyles.overline),
@@ -389,6 +423,97 @@ class _FacilityDetailScreenState extends State<FacilityDetailScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ExternalLinksCard extends StatelessWidget {
+  const _ExternalLinksCard({
+    required this.googleMapsUri,
+    required this.websiteUri,
+    required this.onTapUri,
+  });
+
+  final Uri? googleMapsUri;
+  final Uri? websiteUri;
+  final Future<void> Function(Uri uri) onTapUri;
+
+  @override
+  Widget build(BuildContext context) {
+    final actions = <({String label, IconData icon, Uri uri})>[
+      if (googleMapsUri != null)
+        (
+          label: 'Buka di Google Maps',
+          icon: AppIcons.mapPin,
+          uri: googleMapsUri!,
+        ),
+      if (websiteUri != null)
+        (
+          label: 'Kunjungi Situs Web',
+          icon: AppIcons.chrome,
+          uri: websiteUri!,
+        ),
+    ];
+
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.canvasSubtle,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: AppColors.hairline),
+      ),
+      child: Column(
+        children: [
+          for (var i = 0; i < actions.length; i++) ...[
+            if (i > 0)
+              const Divider(
+                height: 1,
+                thickness: 1,
+                color: AppColors.hairline,
+              ),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: InkWell(
+                borderRadius: BorderRadius.vertical(
+                  top: i == 0 ? const Radius.circular(AppRadius.lg) : Radius.zero,
+                  bottom: i == actions.length - 1
+                      ? const Radius.circular(AppRadius.lg)
+                      : Radius.zero,
+                ),
+                onTap: () => onTapUri(actions[i].uri),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.s4,
+                    vertical: AppSpacing.s3,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        actions[i].icon,
+                        size: 18,
+                        color: AppColors.primary,
+                      ),
+                      const SizedBox(width: AppSpacing.s3),
+                      Expanded(
+                        child: Text(
+                          actions[i].label,
+                          style: AppTextStyles.titleSm.copyWith(
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ),
+                      const Icon(
+                        AppIcons.externalLink,
+                        size: 16,
+                        color: AppColors.body,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
