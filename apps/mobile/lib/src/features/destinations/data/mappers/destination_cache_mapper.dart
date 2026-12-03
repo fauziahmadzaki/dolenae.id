@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import 'package:dolenae_mobile/src/features/destinations/domain/entities/destination.dart';
+import 'package:dolenae_mobile/src/features/destinations/domain/entities/destination_simaksi.dart';
 import 'package:dolenae_mobile/src/core/database/app_database.dart';
 
 /// Konversi JSON API ⇄ baris cache Drift ⇄ model domain.
@@ -43,6 +44,7 @@ abstract final class DestinationCacheMapper {
       verified: Value(json['verified'] as bool? ?? false),
       categoryIds: Value(jsonEncode(json['categoryIds'] ?? const [])),
       facilities: Value(_encodeFacilities(json['facilities'])),
+      simaksi: Value(_encodeSimaksi(json['simaksi'])),
       sortOrder: sortOrder,
       lastFetched: fetchedAt,
       serverUpdatedAt: Value(updatedAt?.toUtc().millisecondsSinceEpoch),
@@ -51,6 +53,7 @@ abstract final class DestinationCacheMapper {
 
   static Destination toDomain(CachedDestination row) {
     final distance = row.accessDistanceKm;
+    final simaksi = _decodeSimaksi(row.simaksi);
 
     return Destination(
       id: row.id,
@@ -60,7 +63,7 @@ abstract final class DestinationCacheMapper {
       elevationM: row.elevationMeters,
       regency: row.regency ?? '',
       province: row.province ?? '',
-      priceFrom: null,
+      priceFrom: simaksi?.lowestFee,
       difficulty: _difficulty(row.difficulty),
       bestSeason: _joined(_strings(row.bestSeason)),
       guideRequired: row.guideRequired,
@@ -79,7 +82,23 @@ abstract final class DestinationCacheMapper {
           : '${_compact(distance)} km dari kota terdekat',
       accessPointName: row.accessPoint,
       facilities: _countMap(row.facilities),
+      simaksi: simaksi,
     );
+  }
+
+  static String? _encodeSimaksi(Object? value) {
+    final parsed = DestinationSimaksi.fromJson(value);
+    if (parsed == null) return null;
+    return jsonEncode(parsed.toJson());
+  }
+
+  static DestinationSimaksi? _decodeSimaksi(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    try {
+      return DestinationSimaksi.fromJson(jsonDecode(raw));
+    } catch (_) {
+      return null;
+    }
   }
 
   static String _encodeFacilities(Object? value) {

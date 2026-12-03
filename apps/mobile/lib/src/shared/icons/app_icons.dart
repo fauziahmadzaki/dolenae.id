@@ -33,6 +33,7 @@ abstract final class AppIcons {
   static const IconData database = Icons.storage_outlined;
   static const IconData delete = Icons.delete_outline;
   static const IconData edit = Icons.edit_outlined;
+  static const IconData externalLink = Icons.open_in_new_rounded;
   static const IconData eye = Icons.visibility_outlined;
   static const IconData eyeOff = Icons.visibility_off_outlined;
   static const IconData fileText = Icons.description_outlined;

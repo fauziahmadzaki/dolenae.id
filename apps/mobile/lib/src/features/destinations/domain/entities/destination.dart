@@ -1,4 +1,5 @@
 import 'package:dolenae_mobile/src/core/utils/formatters.dart';
+import 'package:dolenae_mobile/src/features/destinations/domain/entities/destination_simaksi.dart';
 
 /// Tingkat kesulitan destinasi.
 enum DifficultyLevel { pemula, menengah, sulit }
@@ -31,6 +32,7 @@ class Destination {
     this.accessPointName,
     this.facilities = const {},
     this.rating,
+    this.simaksi,
   });
 
   final String id;
@@ -70,6 +72,9 @@ class Destination {
 
   /// Rata-rata rating 0–5 bila backend menyediakannya; `null` bila belum ada.
   final double? rating;
+
+  /// Informasi SIMAKSI & tautan portal resmi bila tersedia.
+  final DestinationSimaksi? simaksi;
 
   String get locationLabel =>
       [regency, province].where((part) => part.isNotEmpty).join(', ');

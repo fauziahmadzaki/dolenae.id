@@ -1,6 +1,7 @@
 import 'package:dolenae_mobile/src/core/database/app_database.dart';
 import 'package:dolenae_mobile/src/features/destinations/data/mappers/destination_cache_mapper.dart';
 import 'package:dolenae_mobile/src/features/destinations/domain/entities/destination.dart';
+import 'package:dolenae_mobile/src/features/destinations/domain/entities/destination_simaksi.dart';
 
 /// JSON payload from `/destinations` with its cache mapping.
 ///
@@ -27,6 +28,7 @@ class DestinationModel {
     final transports = _stringList(access['transport']);
     final distanceKm = access['distanceKm'];
     final distanceText = access['distance'];
+    final simaksi = DestinationSimaksi.fromJson(json['simaksi']);
 
     return Destination(
       id: json['id'] is String ? json['id'] as String : '',
@@ -37,7 +39,7 @@ class DestinationModel {
       regency: location['regency'] is String ? location['regency'] as String : '',
       province:
           location['province'] is String ? location['province'] as String : '',
-      priceFrom: null,
+      priceFrom: simaksi?.lowestFee,
       difficulty: _difficulty(
         json['difficulty'] is String ? json['difficulty'] as String : null,
       ),
@@ -66,6 +68,7 @@ class DestinationModel {
           : null,
       facilities: _countMap(json['facilities']),
       rating: (json['rating'] as num?)?.toDouble(),
+      simaksi: simaksi,
     );
   }
 }

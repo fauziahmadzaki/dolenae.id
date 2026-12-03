@@ -95,6 +95,9 @@ void main() {
       'ALTER TABLE cached_destinations DROP COLUMN facilities',
     );
     await seed.customStatement(
+      'ALTER TABLE cached_destinations DROP COLUMN simaksi',
+    );
+    await seed.customStatement(
       "INSERT INTO cached_destinations (id, slug, name, difficulty, sort_order, last_fetched) VALUES ('v3', 'v3', 'Destinasi v3', 'menengah', 0, 1)",
     );
     await seed.customStatement('PRAGMA user_version = 3');
@@ -187,6 +190,135 @@ void main() {
       'Warung': 2,
       'MaxValid': 9007199254740991,
     });
+  });
+
+  test('migrasi schema v4 ke v5 menambahkan kolom simaksi nullable', () async {
+    final directory = Directory.systemTemp.createTempSync('v4-v5-cache-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final file = File('${directory.path}/cache.sqlite');
+    final seed = AppDatabase.forTesting(NativeDatabase(file));
+    await seed.customSelect('SELECT 1 FROM cached_destinations').get();
+    await seed.customStatement(
+      'ALTER TABLE cached_destinations DROP COLUMN simaksi',
+    );
+    await seed.customStatement(
+      "INSERT INTO cached_destinations (id, slug, name, difficulty, sort_order, last_fetched) VALUES ('v4', 'v4', 'Destinasi v4', 'menengah', 0, 1)",
+    );
+    await seed.customStatement('PRAGMA user_version = 4');
+    await seed.close();
+
+    final migrated = AppDatabase.forTesting(NativeDatabase(file));
+    addTearDown(migrated.close);
+    final rows = await migrated.select(migrated.cachedDestinations).get();
+    expect(rows.single.id, 'v4');
+    expect(rows.single.simaksi, isNull);
+  });
+
+  test('migrasi schema v1 ke v5 berhasil tanpa kolom facilities & simaksi serta reset guide_required 0 ke null', () async {
+    final directory = Directory.systemTemp.createTempSync('v1-v5-cache-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final file = File('${directory.path}/cache.sqlite');
+    final seed = AppDatabase.forTesting(NativeDatabase(file));
+    await seed.customSelect('SELECT 1 FROM cached_destinations').get();
+    await seed.customStatement(
+      'ALTER TABLE cached_destinations DROP COLUMN facilities',
+    );
+    await seed.customStatement(
+      'ALTER TABLE cached_destinations DROP COLUMN simaksi',
+    );
+    await seed.customStatement(
+      "INSERT INTO cached_destinations (id, slug, name, difficulty, guide_required, sort_order, last_fetched) VALUES ('v1', 'v1', 'Destinasi v1', 'menengah', 0, 0, 1)",
+    );
+    await seed.customStatement('PRAGMA user_version = 1');
+    await seed.close();
+
+    final migrated = AppDatabase.forTesting(NativeDatabase(file));
+    addTearDown(migrated.close);
+    final rows = await migrated.select(migrated.cachedDestinations).get();
+    expect(rows.single.id, 'v1');
+    expect(rows.single.guideRequired, isNull);
+    expect(rows.single.facilities, '{}');
+    expect(rows.single.simaksi, isNull);
+  });
+
+  test('migrasi schema v2 ke v5 berhasil tanpa kolom facilities & simaksi serta menjaga guide_required false', () async {
+    final directory = Directory.systemTemp.createTempSync('v2-v5-cache-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final file = File('${directory.path}/cache.sqlite');
+    final seed = AppDatabase.forTesting(NativeDatabase(file));
+    await seed.customSelect('SELECT 1 FROM cached_destinations').get();
+    await seed.customStatement(
+      'ALTER TABLE cached_destinations DROP COLUMN facilities',
+    );
+    await seed.customStatement(
+      'ALTER TABLE cached_destinations DROP COLUMN simaksi',
+    );
+    await seed.customStatement(
+      "INSERT INTO cached_destinations (id, slug, name, difficulty, guide_required, sort_order, last_fetched) VALUES ('v2', 'v2', 'Destinasi v2', 'menengah', 0, 0, 1)",
+    );
+    await seed.customStatement('PRAGMA user_version = 2');
+    await seed.close();
+
+    final migrated = AppDatabase.forTesting(NativeDatabase(file));
+    addTearDown(migrated.close);
+    final rows = await migrated.select(migrated.cachedDestinations).get();
+    expect(rows.single.id, 'v2');
+    expect(rows.single.guideRequired, isFalse);
+    expect(rows.single.facilities, '{}');
+    expect(rows.single.simaksi, isNull);
+  });
+
+  test('SIMAKSI bertahan di cache v5 round-trip dan tahan JSON rusak', () async {
+    await dao.replaceAll([
+      DestinationCacheMapper.toCompanion(
+        {
+          ..._json(name: 'Bromo', slug: 'bromo'),
+          'simaksi': {
+            'required': true,
+            'url': 'https://booking.bromotenggersemeru.org/',
+            'provider': 'BBTNBTS',
+            'feeWeekday': 29000,
+            'feeWeekend': 34000,
+            'quotaInfo': 'Kuota online',
+            'requirements': ['KTP asli', 'Surat sehat'],
+            'notes': 'Booking H-1',
+            'verifiedAt': '2026-12-01T00:00:00.000Z',
+          },
+        },
+        sortOrder: 0,
+        fetchedAt: 10,
+      ),
+    ], fetchedAt: 10);
+
+    final snapshot = await dao.watch().first;
+    final bromo = snapshot.items.single;
+    expect(bromo.simaksi?.required, isTrue);
+    expect(bromo.simaksi?.provider, 'BBTNBTS');
+    expect(bromo.simaksi?.feeWeekday, 29000);
+    expect(bromo.simaksi?.feeWeekend, 34000);
+    expect(bromo.priceFrom, 29000);
+
+    final corruptRow = CachedDestination(
+      id: 'corrupt',
+      slug: 'corrupt',
+      name: 'Corrupt',
+      difficulty: 'menengah',
+      bestSeason: '[]',
+      tags: '[]',
+      terrain: '[]',
+      activities: '[]',
+      accessTransport: '[]',
+      images: '[]',
+      verified: false,
+      categoryIds: '[]',
+      facilities: '{}',
+      simaksi: '{not-valid-json',
+      sortOrder: 0,
+      lastFetched: 1,
+    );
+    final decoded = DestinationCacheMapper.toDomain(corruptRow);
+    expect(decoded.simaksi, isNull);
+    expect(decoded.priceFrom, isNull);
   });
 }
 

@@ -22,6 +22,7 @@ import 'package:dolenae_mobile/src/shared/widgets/dn_remote_image.dart';
 import 'package:dolenae_mobile/src/shared/widgets/dn_section_header.dart';
 import 'package:dolenae_mobile/src/shared/widgets/dn_toast.dart';
 import 'package:dolenae_mobile/src/features/destinations/presentation/widgets/destination_location_map.dart';
+import 'package:dolenae_mobile/src/features/destinations/presentation/widgets/destination_simaksi_section.dart';
 import 'package:dolenae_mobile/src/features/facilities/presentation/widgets/facilities_section.dart';
 import 'package:dolenae_mobile/src/features/plan/presentation/widgets/add_to_plan_sheet.dart';
 import 'package:dolenae_mobile/src/features/routes/presentation/widgets/routes_section.dart';
@@ -122,6 +123,10 @@ class _DestinationDetailScreenState extends State<DestinationDetailScreen> {
                     _buildSpecsSection(destination),
                     const SizedBox(height: AppSpacing.s3),
                     DestinationWeatherSection(destinationId: destination.id),
+                    if (destination.simaksi?.hasInfo == true) ...[
+                      const SizedBox(height: AppSpacing.s4),
+                      DestinationSimaksiSection(simaksi: destination.simaksi),
+                    ],
                     const SizedBox(height: AppSpacing.s4),
                     _buildAccessSection(destination),
                     const SizedBox(height: AppSpacing.s4),
