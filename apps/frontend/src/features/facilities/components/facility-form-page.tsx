@@ -6,8 +6,11 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ExternalLink,
   Loader2,
   MapPin,
+  Search,
+  Unlink,
   Upload,
 } from "lucide-react";
 import { LocationPicker } from "~/components/map/location-picker";
@@ -28,18 +31,23 @@ import { useAuth } from "~/features/auth/hooks/use-auth";
 import { runUnauthorizedSessionCleanup } from "~/features/auth/utils/login-flow";
 import { destinationsApi } from "~/features/destinations/api/destinations";
 import { uploadsApi } from "~/features/media/api";
+import { ApiError } from "~/lib/api/types";
 import { cn } from "~/lib/cn";
+import { buildGoogleMapsPlaceUrl, sanitizePublicHttpsUrl } from "~/lib/url";
 import type { Destination } from "~/types/domain";
+import { facilitiesApi } from "../api/facilities";
 import {
   useFacilityDetail,
   useFacilityMutation,
 } from "../hooks/use-facilities";
 import {
+  applyGooglePlaceId,
   categoryOptions,
   emptyFacilityForm,
   facilityToForm,
   toNumberOrNull,
   type FacilityFormValues,
+  type FacilityPlaceSearchItem,
 } from "../types";
 
 const STEPS = [
@@ -77,6 +85,18 @@ const labelClass = "text-xs font-semibold text-body";
 const textareaClass =
   "min-h-24 w-full rounded-lg border border-hairline bg-canvas-subtle px-3.5 py-3 text-sm text-ink focus-visible:border-border-strong focus-visible:outline-none";
 
+function GoogleMapsAttribution() {
+  return (
+    <span
+      translate="no"
+      className="notranslate inline-block whitespace-nowrap font-sans not-italic font-normal text-[13px] leading-normal text-[#1F1F1F]"
+      style={{ fontFamily: "Roboto, sans-serif" }}
+    >
+      Google Maps
+    </span>
+  );
+}
+
 interface FacilityFormPageProps {
   facilityId?: string;
   mode: "merchant" | "admin";
@@ -101,6 +121,15 @@ export function FacilityFormPage({
   const [loaded, setLoaded] = useState(!editing);
   const [dirty, setDirty] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [placeQuery, setPlaceQuery] = useState("");
+  const [placeResults, setPlaceResults] = useState<FacilityPlaceSearchItem[]>([]);
+  const [searchingPlaces, setSearchingPlaces] = useState(false);
+  const [placeSearchError, setPlaceSearchError] = useState<string | null>(null);
+  const [placeSearched, setPlaceSearched] = useState(false);
+  const [selectedPlacePreview, setSelectedPlacePreview] = useState<{
+    name: string;
+    formattedAddress: string | null;
+  } | null>(null);
 
   const enabled = auth.hydrated && !!auth.token && auth.user?.role === mode;
 
@@ -281,7 +310,82 @@ export function FacilityFormPage({
       });
       return false;
     }
+    if (values.website.trim() && !sanitizePublicHttpsUrl(values.website)) {
+      toast({
+        title: "Website harus berupa URL https:// publik yang valid",
+        description: "Gunakan alamat https:// publik tanpa localhost atau IP privat.",
+        variant: "danger",
+      });
+      return false;
+    }
     return true;
+  };
+
+  const runPlacesSearch = async () => {
+    const trimmed = placeQuery.trim();
+    if (trimmed.length < 2) {
+      setPlaceSearchError("Masukkan minimal 2 karakter untuk mencari tempat.");
+      return;
+    }
+    const tokenAtStart = auth.token;
+    setSearchingPlaces(true);
+    setPlaceSearchError(null);
+    setPlaceSearched(false);
+    try {
+      const response = await facilitiesApi.searchPlaces(
+        {
+          query: trimmed,
+          destinationId: values.destinationId || undefined,
+        },
+        tokenAtStart ?? undefined,
+      );
+      setPlaceResults(response.data.items);
+      setPlaceSearched(true);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        await runUnauthorizedSessionCleanup({
+          failedToken: tokenAtStart,
+          invalidateSession: auth.invalidateSession,
+          onPersistentCleanupFailure: () => {
+            toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+          },
+          onInvalidated: () => {
+            router.replace("/auth/login");
+          },
+        });
+        return;
+      }
+      if (error instanceof ApiError && error.status === 503) {
+        setPlaceSearchError("Pencarian Google Places belum dikonfigurasi.");
+      } else if (error instanceof ApiError && error.status === 504) {
+        setPlaceSearchError("Pencarian Google Places habis waktu. Coba lagi atau isi manual.");
+      } else if (error instanceof ApiError && error.status === 429) {
+        setPlaceSearchError("Terlalu banyak pencarian. Tunggu sebentar lalu coba lagi.");
+      } else {
+        setPlaceSearchError(message(error));
+      }
+    } finally {
+      setSearchingPlaces(false);
+    }
+  };
+
+  const selectPlace = (item: FacilityPlaceSearchItem) => {
+    setValues((prev) => applyGooglePlaceId(prev, item.placeId));
+    setSelectedPlacePreview({
+      name: item.name,
+      formattedAddress: item.formattedAddress,
+    });
+    setDirty(true);
+    setPlaceResults([]);
+    setPlaceSearched(false);
+    setPlaceSearchError(null);
+    toast({ title: "Place ID ditautkan dari Google Maps", variant: "success" });
+  };
+
+  const unlinkPlace = () => {
+    set("googlePlaceId", "");
+    setSelectedPlacePreview(null);
+    toast({ title: "Tautan Google Places dilepas" });
   };
 
   const next = () => {
@@ -310,7 +414,8 @@ export function FacilityFormPage({
       description: values.description.trim() || null,
       contact: values.contact.trim(),
       contactEmail: values.contactEmail.trim() || null,
-      website: values.website.trim() || null,
+      website: sanitizePublicHttpsUrl(values.website),
+      googlePlaceId: values.googlePlaceId.trim() || null,
       bannerUrl: values.bannerUrl.trim() || null,
     };
 
@@ -433,6 +538,147 @@ export function FacilityFormPage({
 
       {currentKey === "info" && (
         <section className="space-y-4 rounded-xl border border-hairline bg-surface p-5">
+          <div className="space-y-3 rounded-xl border border-hairline bg-canvas-subtle p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-ink">
+                  Tautkan Google Places (Opsional)
+                </h3>
+                <p className="text-xs text-body">
+                  Cari usaha di Google Maps untuk menautkan Place ID dan tombol buka Google Maps. Nama, lokasi, dan situs web tetap diisi dari data milikmu sendiri.
+                </p>
+              </div>
+              {values.googlePlaceId.trim() && (
+                <span className="rounded-full border border-hairline bg-surface px-2.5 py-1 text-[11px] font-semibold text-success">
+                  Tertaut ({values.googlePlaceId.trim().slice(0, 14)}…)
+                </span>
+              )}
+            </div>
+
+            {values.googlePlaceId.trim() && (
+              <div className="space-y-2 rounded-lg border border-hairline bg-surface px-3 py-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-body">
+                    ID Place: <code className="text-ink">{values.googlePlaceId.trim()}</code>
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {buildGoogleMapsPlaceUrl(values.googlePlaceId) && (
+                      <a
+                        href={buildGoogleMapsPlaceUrl(values.googlePlaceId)!}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-hairline bg-canvas-subtle px-3 py-1.5 text-xs font-semibold text-primary hover:border-border-strong"
+                      >
+                        <MapPin className="h-3.5 w-3.5" />
+                        Buka di Google Maps
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={unlinkPlace}
+                      className="min-h-9 px-3 py-1.5 text-xs"
+                    >
+                      <Unlink className="h-3.5 w-3.5" />
+                      Lepas Tautan
+                    </Button>
+                  </div>
+                </div>
+                {selectedPlacePreview && (
+                  <div className="border-t border-hairline pt-2 text-xs text-body">
+                    <p className="font-semibold text-ink">
+                      {selectedPlacePreview.name}
+                    </p>
+                    {selectedPlacePreview.formattedAddress && (
+                      <p>{selectedPlacePreview.formattedAddress}</p>
+                    )}
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-body">
+                      <span>Pratinjau sementara (tidak disimpan ke database)</span>
+                      <GoogleMapsAttribution />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input
+                value={placeQuery}
+                onChange={(event) => setPlaceQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void runPlacesSearch();
+                  }
+                }}
+                placeholder="Cari nama usaha, mis. Homestay Cemoro Indah"
+                aria-label="Cari tempat di Google Places"
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => void runPlacesSearch()}
+                disabled={searchingPlaces}
+                className="shrink-0"
+              >
+                {searchingPlaces ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Search className="h-4 w-4" />
+                )}
+                Cari Tempat
+              </Button>
+            </div>
+
+            {placeSearchError && (
+              <p role="alert" className="text-xs text-danger">
+                {placeSearchError}
+              </p>
+            )}
+
+            {placeSearched && placeResults.length === 0 && !placeSearchError && (
+              <p className="text-xs text-body">
+                Tidak ada tempat ditemukan. Kamu tetap bisa mengisi data secara manual.
+              </p>
+            )}
+
+            {placeResults.length > 0 && (
+              <div className="space-y-2">
+                <ul className="space-y-2">
+                  {placeResults.map((item) => (
+                    <li
+                      key={item.placeId}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-surface px-3 py-2.5"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-ink">
+                          {item.name}
+                        </p>
+                        {item.formattedAddress && (
+                          <p className="truncate text-xs text-body">
+                            {item.formattedAddress}
+                          </p>
+                        )}
+                      </div>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => selectPlace(item)}
+                        className="min-h-9 shrink-0 px-3 py-1.5 text-xs"
+                      >
+                        Pilih
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+                <div className="flex items-center justify-end px-1 pt-0.5">
+                  <GoogleMapsAttribution />
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="grid gap-4 md:grid-cols-2">
             <label className={fieldClass}>
               <span className={labelClass}>Destinasi *</span>

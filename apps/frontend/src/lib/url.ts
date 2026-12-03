@@ -74,8 +74,30 @@ function parseCanonicalHost(raw: string): string | null {
  * Validates that a URL is a strict public HTTPS URL suitable for external
  * official redirects without SSRF/phishing vectors.
  */
+export const GOOGLE_PLACE_ID_RE = /^[A-Za-z0-9_-]{10,255}$/;
+
 export function isSafePublicHttpsUrl(raw: string): boolean {
   return parseCanonicalHost(raw) !== null;
+}
+
+export function isValidPublicHttpsUrl(raw: string): boolean {
+  return isSafePublicHttpsUrl(raw);
+}
+
+export function sanitizePublicHttpsUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  return isSafePublicHttpsUrl(trimmed) ? trimmed : null;
+}
+
+export function buildGoogleMapsPlaceUrl(
+  googlePlaceId: string | null | undefined,
+): string | null {
+  if (typeof googlePlaceId !== "string") return null;
+  const trimmed = googlePlaceId.trim();
+  if (!GOOGLE_PLACE_ID_RE.test(trimmed)) return null;
+  return `https://www.google.com/maps/place/?q=place_id:${encodeURIComponent(trimmed)}`;
 }
 
 export function getSafeHttpsHost(raw: string): string | null {

@@ -68,6 +68,8 @@ export interface Facility {
   contact: string;
   contactEmail: string | null;
   website: string | null;
+  googlePlaceId: string | null;
+  googleMapsUrl: string | null;
   bannerUrl: string | null;
   status: FacilityStatus;
   createdAt: string;
@@ -84,6 +86,23 @@ export interface MerchantProduct extends FacilityProduct {
   destinationName: string;
 }
 
+export interface FacilityPlaceSearchItem {
+  placeId: string;
+  name: string;
+  formattedAddress: string | null;
+  primaryType: string | null;
+}
+
+export function applyGooglePlaceId(
+  values: FacilityFormValues,
+  placeId: string,
+): FacilityFormValues {
+  return {
+    ...values,
+    googlePlaceId: placeId,
+  };
+}
+
 export interface FacilityFormValues {
   destinationId: string;
   name: string;
@@ -97,6 +116,7 @@ export interface FacilityFormValues {
   contact: string;
   contactEmail: string;
   website: string;
+  googlePlaceId: string;
   bannerUrl: string;
 }
 
@@ -114,6 +134,7 @@ export function facilityToForm(facility: Facility): FacilityFormValues {
     contact: facility.contact,
     contactEmail: facility.contactEmail ?? "",
     website: facility.website ?? "",
+    googlePlaceId: facility.googlePlaceId ?? "",
     bannerUrl: facility.bannerUrl ?? "",
   };
 }
@@ -132,6 +153,7 @@ export function emptyFacilityForm(): FacilityFormValues {
     contact: "",
     contactEmail: "",
     website: "",
+    googlePlaceId: "",
     bannerUrl: "",
   };
 }

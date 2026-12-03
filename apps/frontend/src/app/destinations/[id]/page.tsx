@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Bed, Car, ExternalLink, MapPin, Utensils } from "lucide-react";
+import { Bed, Car, ExternalLink, Globe, MapPin, Utensils } from "lucide-react";
 import { z } from "zod";
 import { difficultyLabels } from "~/features/destinations/schema";
 import { PublicSimaksiCard } from "~/features/destinations/components/public-simaksi-card";
@@ -16,6 +16,7 @@ import { get } from "~/lib/api/server";
 import { ApiError } from "~/lib/api/types";
 import { cn } from "~/lib/cn";
 import { buildDestinationMapUrls } from "~/lib/google-maps";
+import { buildGoogleMapsPlaceUrl, sanitizePublicHttpsUrl } from "~/lib/url";
 import type { DestinationDetail } from "~/types/domain";
 
 const facilityIcons = { accommodation: Bed, transport: Car, food: Utensils };
@@ -133,20 +134,54 @@ export default async function DestinationPage({ params }: { params: Promise<{ id
               <ul className="space-y-2">
                 {facilities.map((facility) => {
                   const Icon = facilityIcons[facility.category];
+                  const mapsUrl =
+                    sanitizePublicHttpsUrl(facility.googleMapsUrl) ??
+                    buildGoogleMapsPlaceUrl(facility.googlePlaceId);
+                  const websiteUrl = sanitizePublicHttpsUrl(facility.website);
                   return (
-                    <li key={facility.id} className="flex items-center gap-3 rounded-xl border border-hairline bg-canvas-subtle p-4">
-                      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-canvas text-primary"><Icon aria-hidden className="size-5" /></span>
-                      <div className="min-w-0 flex-1">
+                    <li key={facility.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline bg-canvas-subtle p-4">
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-canvas text-primary"><Icon aria-hidden className="size-5" /></span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="font-sans font-semibold">{facility.name}</h3>
+                            {facility.status === "published" && (
+                              <span className="rounded-full border border-hairline bg-canvas px-2.5 py-0.5 text-[11px] font-semibold text-success">
+                                Terverifikasi
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-sm">{categoryLabels[facility.category]}{facility.priceMin != null ? ` · Rp ${numbers.format(facility.priceMin)}` : ""}</p>
+                        </div>
+                      </div>
+                      {(mapsUrl || websiteUrl) && (
                         <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="font-sans font-semibold">{facility.name}</h3>
-                          {facility.status === "published" && (
-                            <span className="rounded-full border border-hairline bg-canvas px-2.5 py-0.5 text-[11px] font-semibold text-success">
-                              Terverifikasi
-                            </span>
+                          {mapsUrl && (
+                            <a
+                              href={mapsUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-3 py-1.5 text-xs font-semibold text-primary transition hover:border-border-strong hover:bg-surface"
+                            >
+                              <MapPin aria-hidden className="size-3.5" />
+                              Google Maps
+                              <ExternalLink aria-hidden className="size-3" />
+                            </a>
+                          )}
+                          {websiteUrl && (
+                            <a
+                              href={websiteUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-hairline bg-canvas px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-border-strong hover:bg-surface"
+                            >
+                              <Globe aria-hidden className="size-3.5" />
+                              Situs Web
+                              <ExternalLink aria-hidden className="size-3" />
+                            </a>
                           )}
                         </div>
-                        <p className="text-sm">{categoryLabels[facility.category]}{facility.priceMin != null ? ` · Rp ${numbers.format(facility.priceMin)}` : ""}</p>
-                      </div>
+                      )}
                     </li>
                   );
                 })}

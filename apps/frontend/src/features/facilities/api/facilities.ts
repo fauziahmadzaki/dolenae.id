@@ -2,6 +2,7 @@ import { del, get, patch, post } from "~/lib/api/client";
 import type {
   Facility,
   FacilityDetail,
+  FacilityPlaceSearchItem,
   FacilityProduct,
   FacilityStatus,
   MerchantProduct,
@@ -72,6 +73,17 @@ export const facilitiesApi = {
 
   create: (body: unknown, token?: string) =>
     post<Facility>("/facilities", body, { token }),
+
+  searchPlaces: (
+    body: { query: string; destinationId?: string },
+    token?: string,
+    signal?: AbortSignal,
+  ) =>
+    post<{ items: FacilityPlaceSearchItem[] }>(
+      "/facilities/places/search",
+      body,
+      { token, signal },
+    ),
 
   update: (id: string, body: unknown, token?: string) =>
     patch<Facility>(`/facilities/${id}`, body, { token }),
