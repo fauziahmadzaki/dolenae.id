@@ -71,6 +71,27 @@ class DestinationService {
     return value === null || value === undefined ? null : String(value);
   }
 
+  private normalizeSimaksiRequirements(items?: string[]): string[] {
+    if (!items || items.length === 0) return [];
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const raw of items) {
+      const trimmed = raw.trim();
+      if (!trimmed) continue;
+      const key = trimmed.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push(trimmed);
+    }
+    return result;
+  }
+
+  private toDateOrNull(value: string | null | undefined): Date | null {
+    if (!value) return null;
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+
   private toPublicDestination(
     row: DestinationRow,
     categoryIds: string[],
@@ -116,6 +137,19 @@ class DestinationService {
       elevationMeters: row.elevationMeters,
       images: row.images,
       guideRequired: row.guideRequired,
+      simaksi: {
+        required: row.simaksiRequired ?? false,
+        url: row.simaksiUrl ?? null,
+        provider: row.simaksiProvider ?? null,
+        feeWeekday: row.simaksiFeeWeekday ?? null,
+        feeWeekend: row.simaksiFeeWeekend ?? null,
+        quotaInfo: row.simaksiQuotaInfo ?? null,
+        requirements: row.simaksiRequirements ?? [],
+        notes: row.simaksiNotes ?? null,
+        verifiedAt: row.simaksiVerifiedAt
+          ? row.simaksiVerifiedAt.toISOString()
+          : null,
+      },
       status: row.status,
       verified: row.verified,
       categoryIds,
@@ -275,6 +309,17 @@ class DestinationService {
       elevationMeters: input.elevationMeters ?? null,
       images: input.images ?? [],
       guideRequired: input.guideRequired ?? false,
+      simaksiRequired: input.simaksi?.required ?? false,
+      simaksiUrl: input.simaksi?.url ?? null,
+      simaksiProvider: input.simaksi?.provider ?? null,
+      simaksiFeeWeekday: input.simaksi?.feeWeekday ?? null,
+      simaksiFeeWeekend: input.simaksi?.feeWeekend ?? null,
+      simaksiQuotaInfo: input.simaksi?.quotaInfo ?? null,
+      simaksiRequirements: this.normalizeSimaksiRequirements(
+        input.simaksi?.requirements,
+      ),
+      simaksiNotes: input.simaksi?.notes ?? null,
+      simaksiVerifiedAt: this.toDateOrNull(input.simaksi?.verifiedAt),
       status: input.status ?? "draft",
     });
 
@@ -348,6 +393,87 @@ class DestinationService {
     }
     if (input.images !== undefined) patch.images = input.images;
     if (input.guideRequired !== undefined) patch.guideRequired = input.guideRequired;
+    if (input.simaksi !== undefined) {
+      let simaksiContentChanged = false;
+      if (
+        input.simaksi.required !== undefined &&
+        input.simaksi.required !== (existing.simaksiRequired ?? false)
+      ) {
+        patch.simaksiRequired = input.simaksi.required;
+        simaksiContentChanged = true;
+      }
+      if (
+        input.simaksi.url !== undefined &&
+        input.simaksi.url !== (existing.simaksiUrl ?? null)
+      ) {
+        patch.simaksiUrl = input.simaksi.url;
+        simaksiContentChanged = true;
+      }
+      if (
+        input.simaksi.provider !== undefined &&
+        input.simaksi.provider !== (existing.simaksiProvider ?? null)
+      ) {
+        patch.simaksiProvider = input.simaksi.provider;
+        simaksiContentChanged = true;
+      }
+      if (
+        input.simaksi.feeWeekday !== undefined &&
+        input.simaksi.feeWeekday !== (existing.simaksiFeeWeekday ?? null)
+      ) {
+        patch.simaksiFeeWeekday = input.simaksi.feeWeekday;
+        simaksiContentChanged = true;
+      }
+      if (
+        input.simaksi.feeWeekend !== undefined &&
+        input.simaksi.feeWeekend !== (existing.simaksiFeeWeekend ?? null)
+      ) {
+        patch.simaksiFeeWeekend = input.simaksi.feeWeekend;
+        simaksiContentChanged = true;
+      }
+      if (
+        input.simaksi.quotaInfo !== undefined &&
+        input.simaksi.quotaInfo !== (existing.simaksiQuotaInfo ?? null)
+      ) {
+        patch.simaksiQuotaInfo = input.simaksi.quotaInfo;
+        simaksiContentChanged = true;
+      }
+      if (input.simaksi.requirements !== undefined) {
+        const nextReqs = this.normalizeSimaksiRequirements(
+          input.simaksi.requirements,
+        );
+        const prevReqs = existing.simaksiRequirements ?? [];
+        const sameReqs =
+          nextReqs.length === prevReqs.length &&
+          nextReqs.every((item, idx) => item === prevReqs[idx]);
+        if (!sameReqs) {
+          patch.simaksiRequirements = nextReqs;
+          simaksiContentChanged = true;
+        }
+      }
+      if (
+        input.simaksi.notes !== undefined &&
+        input.simaksi.notes !== (existing.simaksiNotes ?? null)
+      ) {
+        patch.simaksiNotes = input.simaksi.notes;
+        simaksiContentChanged = true;
+      }
+
+      if (simaksiContentChanged) {
+        const incomingVerifiedAt = this.toDateOrNull(input.simaksi.verifiedAt);
+        const existingVerifiedAt = existing.simaksiVerifiedAt ?? null;
+        const isUnchangedOldTimestamp =
+          incomingVerifiedAt !== null &&
+          existingVerifiedAt !== null &&
+          incomingVerifiedAt.getTime() === existingVerifiedAt.getTime();
+        if (input.simaksi.verifiedAt === undefined || isUnchangedOldTimestamp) {
+          patch.simaksiVerifiedAt = null;
+        } else {
+          patch.simaksiVerifiedAt = incomingVerifiedAt;
+        }
+      } else if (input.simaksi.verifiedAt !== undefined) {
+        patch.simaksiVerifiedAt = this.toDateOrNull(input.simaksi.verifiedAt);
+      }
+    }
     if (input.status !== undefined) patch.status = input.status;
 
     const updated = await destinationRepository.update(id, patch);

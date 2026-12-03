@@ -160,11 +160,51 @@ export const openApiDocument = {
           elevationMeters: { type: ["integer", "null"] },
           images: { type: "array", items: { type: "string" } },
           guideRequired: { type: "boolean" },
+          simaksi: { $ref: "#/components/schemas/DestinationSimaksi" },
           status: { type: "string", enum: ["draft", "published", "archived"] },
           verified: { type: "boolean" },
           categoryIds: { type: "array", items: { type: "string", format: "uuid" } },
           createdAt: { type: "string", format: "date-time" },
           updatedAt: { type: "string", format: "date-time" },
+        },
+      },
+      DestinationSimaksi: {
+        type: "object",
+        required: ["required", "requirements"],
+        properties: {
+          required: { type: "boolean" },
+          url: { type: ["string", "null"], format: "uri" },
+          provider: { type: ["string", "null"] },
+          feeWeekday: { type: ["integer", "null"] },
+          feeWeekend: { type: ["integer", "null"] },
+          quotaInfo: { type: ["string", "null"] },
+          requirements: { type: "array", items: { type: "string" } },
+          notes: { type: ["string", "null"] },
+          verifiedAt: { type: ["string", "null"], format: "date-time" },
+        },
+      },
+      SimaksiExtractionResult: {
+        type: "object",
+        required: ["extracted", "confidence", "warnings", "model", "latencyMs"],
+        properties: {
+          extracted: {
+            type: "object",
+            required: ["required", "requirements"],
+            properties: {
+              required: { type: "boolean" },
+              url: { type: ["string", "null"], format: "uri" },
+              provider: { type: ["string", "null"] },
+              feeWeekday: { type: ["integer", "null"] },
+              feeWeekend: { type: ["integer", "null"] },
+              quotaInfo: { type: ["string", "null"] },
+              requirements: { type: "array", items: { type: "string" } },
+              notes: { type: ["string", "null"] },
+            },
+          },
+          confidence: { type: "string", enum: ["high", "medium", "low"] },
+          warnings: { type: "array", items: { type: "string" } },
+          model: { type: "string" },
+          latencyMs: { type: "integer" },
         },
       },
       PagedContents: {
@@ -1888,6 +1928,57 @@ export const openApiDocument = {
           "401": { description: "Missing token" },
           "409": { description: "Plan clientId already deleted (tombstone)" },
           "422": { description: "Validation error" },
+        },
+      },
+    },
+    "/api/admin/ai/extract-simaksi": {
+      post: {
+        tags: ["AI"],
+        summary: "Extract structured SIMAKSI info from uploaded PDF/image/text or raw text via Gemini (admin)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "multipart/form-data": {
+              schema: {
+                type: "object",
+                properties: {
+                  file: { type: "string", format: "binary" },
+                  text: { type: "string", maxLength: 25000 },
+                  destinationName: { type: "string", maxLength: 120 },
+                },
+              },
+            },
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  text: { type: "string", maxLength: 25000 },
+                  destinationName: { type: "string", maxLength: 120 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": {
+            description: "Extracted SIMAKSI draft (not persisted to DB)",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    success: { type: "boolean", enum: [true] },
+                    data: { $ref: "#/components/schemas/SimaksiExtractionResult" },
+                  },
+                },
+              },
+            },
+          },
+          "401": { description: "Missing token" },
+          "403": { description: "Admin role required" },
+          "422": { description: "Validation or upload error" },
+          "429": { description: "Rate limited" },
         },
       },
     },

@@ -7,6 +7,12 @@ import type {
   AiSource,
 } from "../../types/ai";
 import { checklistUtil } from "./ChecklistUtil";
+import {
+  buildCatalogSimaksiChecklistItems,
+  buildSimaksiGroundedLines,
+  capBriefingLines,
+  capGroundedLines,
+} from "./SimaksiChecklistHelper";
 
 const CHECKLIST_CATEGORIES: AiChecklistCategory[] = [
   "perlengkapan",
@@ -267,7 +273,10 @@ class AiPayloadValidator {
 
     // Build briefing.grounded strictly from verified catalog records (never
     // trust freeform LLM prose under "DARI DATA DOLENAE").
-    const verifiedGrounded: string[] = [];
+    const destGrounded: string[] = [];
+    const simaksiGrounded: string[] = [];
+    const routeGrounded: string[] = [];
+    const facilityGrounded: string[] = [];
     for (const source of sources.values()) {
       if (source.type === "destination") {
         const dest = destinationById.get(source.id);
@@ -276,28 +285,77 @@ class AiPayloadValidator {
             dest.bestSeason.length > 0
               ? `, musim terbaik: ${dest.bestSeason.join(", ")}`
               : "";
-          verifiedGrounded.push(
+          destGrounded.push(
             `${dest.name} (${dest.province}, tingkat ${dest.difficulty}${season}).`,
           );
+          if (dest.simaksi) {
+            simaksiGrounded.push(
+              ...buildSimaksiGroundedLines(dest.name, dest.simaksi),
+            );
+          }
         }
       } else if (source.type === "route") {
         const route = routeById.get(source.id);
         if (route) {
-          verifiedGrounded.push(
+          routeGrounded.push(
             `Jalur ${route.name}: ${route.totalDistanceKm} km, +${route.totalGainMeters} m, ±${route.estimatedDurationMinutes} menit.`,
           );
         }
       } else if (source.type === "support") {
         const support = supportById.get(source.id);
         if (support) {
-          verifiedGrounded.push(
+          facilityGrounded.push(
             `Fasilitas ${support.name} (${support.category}${support.priceMin != null ? `, mulai Rp${support.priceMin.toLocaleString("id-ID")}` : ""}).`,
           );
         }
       }
     }
 
-    const checklistItems = this.normalizeChecklistItems(parsed.data);
+    const scheduledDestinations = [...sources.values()]
+      .filter((source) => source.type === "destination")
+      .map((source) => destinationById.get(source.id))
+      .filter((dest): dest is NonNullable<typeof dest> => Boolean(dest));
+
+    const normalizedChecklistItems = this.normalizeChecklistItems(parsed.data);
+    const catalogSimaksiItems = buildCatalogSimaksiChecklistItems(
+      scheduledDestinations,
+      context.preference.startDate,
+    );
+    const catalogKeys = new Set(
+      catalogSimaksiItems.map((item) => item.name.trim().toLowerCase()),
+    );
+    const hasCatalogFee = catalogSimaksiItems.some(
+      (item) => item.category === "biaya",
+    );
+    const hasCatalogAdmin = catalogSimaksiItems.some(
+      (item) => item.category === "administrasi",
+    );
+    const GEMINI_SIMAKSI_FEE_RE =
+      /\b(?:simaksi|tiket\s+masuk|izin\s+masuk|retribusi\s+masuk)\b/i;
+    const GEMINI_SIMAKSI_ADMIN_RE = /\bsimaksi\b/i;
+
+    const checklistItems = [
+      ...normalizedChecklistItems.filter((item) => {
+        const lower = item.name.trim().toLowerCase();
+        if (catalogKeys.has(lower)) return false;
+        if (
+          hasCatalogFee &&
+          item.category === "biaya" &&
+          GEMINI_SIMAKSI_FEE_RE.test(item.name)
+        ) {
+          return false;
+        }
+        if (
+          hasCatalogAdmin &&
+          item.category === "administrasi" &&
+          GEMINI_SIMAKSI_ADMIN_RE.test(item.name)
+        ) {
+          return false;
+        }
+        return true;
+      }),
+      ...catalogSimaksiItems,
+    ];
 
     return {
       itinerary: {
@@ -305,9 +363,14 @@ class AiPayloadValidator {
         days,
       },
       briefing: {
-        grounded: verifiedGrounded,
-        general: parsed.data.briefing.general,
-        warnings: parsed.data.briefing.warnings,
+        grounded: capGroundedLines([
+          ...destGrounded,
+          ...simaksiGrounded,
+          ...routeGrounded,
+          ...facilityGrounded,
+        ]),
+        general: capBriefingLines(parsed.data.briefing.general),
+        warnings: capBriefingLines(parsed.data.briefing.warnings),
       },
       checklist: checklistItems.map((item) => item.name),
       checklistItems,

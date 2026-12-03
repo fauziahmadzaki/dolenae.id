@@ -13,6 +13,16 @@ import type {
   AiSource,
 } from "../../types/ai";
 import { haversineKm } from "../../utils/geo";
+import {
+  buildCatalogSimaksiChecklistItems,
+  buildSimaksiGroundedLines,
+  capBriefingLines,
+  capGroundedLines,
+  isSimaksiVerified,
+  resolveCatalogSimaksiFee,
+} from "./SimaksiChecklistHelper";
+
+export { resolveCatalogSimaksiFee };
 
 interface ChecklistDraft {
   name: string;
@@ -146,7 +156,7 @@ class ItineraryService {
       if (!name || seen.has(key)) return;
       seen.add(key);
       const cost =
-        draft.cost != null && draft.cost > 0 ? Math.round(draft.cost) : null;
+        draft.cost != null && draft.cost >= 0 ? Math.round(draft.cost) : null;
       items.push({
         name,
         category: draft.category,
@@ -354,6 +364,19 @@ class ItineraryService {
       });
     }
 
+    for (const simaksiItem of buildCatalogSimaksiChecklistItems(
+      destinations,
+      preference.startDate,
+    )) {
+      add({
+        name: simaksiItem.name,
+        category: simaksiItem.category,
+        cost: simaksiItem.estimatedCost,
+        note: simaksiItem.note,
+        required: simaksiItem.isRequired,
+      });
+    }
+
     return items;
   }
 
@@ -428,13 +451,16 @@ class ItineraryService {
             effectivePreference,
           );
 
-    const grounded: string[] = [];
+    const destGrounded: string[] = [];
+    const simaksiGrounded: string[] = [];
+    const routeGrounded: string[] = [];
+    const facilityGrounded: string[] = [];
     const warnings: string[] = [...relaxedWarnings];
     const sources: AiSource[] = [];
     const usedSupports = new Set<string>();
 
     for (const destination of destinations) {
-      grounded.push(
+      destGrounded.push(
         `${destination.name}: ${destination.elevationMeters ?? "?"} mdpl, kesulitan ${
           ItineraryService.DIFFICULTY_LABEL[destination.difficulty] ?? destination.difficulty
         }.`,
@@ -447,7 +473,7 @@ class ItineraryService {
 
       const route = this.bestRoute(context, destination.id);
       if (route) {
-        grounded.push(
+        routeGrounded.push(
           `${route.name}: ${route.totalDistanceKm} km, +${route.totalGainMeters} m, ±${route.estimatedDurationMinutes} menit.`,
         );
         sources.push({ type: "route", id: route.id, label: route.name });
@@ -466,6 +492,20 @@ class ItineraryService {
         warnings.push(`${destination.name} mewajibkan pemandu lokal.`);
       }
 
+      if (destination.simaksi) {
+        const s = destination.simaksi;
+        simaksiGrounded.push(...buildSimaksiGroundedLines(destination.name, s));
+        if (s.required) {
+          const reqSuffix =
+            s.requirements.length > 0
+              ? ` Siapkan: ${s.requirements.slice(0, 3).join(", ")}.`
+              : "";
+          warnings.push(
+            `${destination.name} mewajibkan pendaftaran SIMAKSI${isSimaksiVerified(s) ? " resmi" : ""} sebelum berangkat.${reqSuffix}`,
+          );
+        }
+      }
+
       for (const support of this.pickSupports(
         context,
         destination.id,
@@ -474,7 +514,7 @@ class ItineraryService {
         if (usedSupports.has(support.id)) continue;
         usedSupports.add(support.id);
         sources.push({ type: "support", id: support.id, label: support.name });
-        grounded.push(
+        facilityGrounded.push(
           `${support.name} (${support.category})${support.priceLabel ? `: ${support.priceLabel}` : ""}.`,
         );
       }
@@ -584,7 +624,12 @@ class ItineraryService {
         days,
       },
       briefing: {
-        grounded,
+        grounded: [
+          ...destGrounded,
+          ...simaksiGrounded,
+          ...routeGrounded,
+          ...facilityGrounded,
+        ],
         general,
         warnings: [...new Set(warnings)],
       },
@@ -1085,6 +1130,10 @@ class ItineraryService {
       }
     }
 
+    const supportLinePrefixes = context.supports.map(
+      (s) => `${s.name} (${s.category})`,
+    );
+
     return {
       ...payload,
       itinerary: {
@@ -1093,9 +1142,9 @@ class ItineraryService {
       },
       briefing: {
         ...payload.briefing,
-        grounded: [...new Set(grounded)],
-        general: [...new Set(general)],
-        warnings: [...new Set(warnings)],
+        grounded: capGroundedLines(grounded, { supportLinePrefixes }),
+        general: capBriefingLines(general),
+        warnings: capBriefingLines(warnings),
       },
     };
   }

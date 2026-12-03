@@ -4,13 +4,35 @@ import type {
   aiItinerarySchema,
 } from "../schemas/ai.schema";
 import type {
+  extractSimaksiBodySchema,
   testAiSchema,
   updateAiSettingsSchema,
 } from "../schemas/ai-admin.schema";
+import type { DestinationSimaksi } from "./destination";
 
 export type AiItineraryBody = z.infer<typeof aiItinerarySchema>;
 export type UpdateAiSettingsBody = z.infer<typeof updateAiSettingsSchema>;
 export type TestAiBody = z.infer<typeof testAiSchema>;
+export type ExtractSimaksiBody = z.infer<typeof extractSimaksiBodySchema>;
+
+export interface SimaksiExtractionDraft {
+  required: boolean;
+  url: string | null;
+  provider: string | null;
+  feeWeekday: number | null;
+  feeWeekend: number | null;
+  quotaInfo: string | null;
+  requirements: string[];
+  notes: string | null;
+}
+
+export interface SimaksiExtractionResult {
+  extracted: SimaksiExtractionDraft;
+  confidence: "high" | "medium" | "low";
+  warnings: string[];
+  model: string;
+  latencyMs: number;
+}
 
 // --- Domain & engine payloads ---------------------------------------------
 
@@ -54,6 +76,7 @@ export interface AiContextDestination {
   elevationMeters: number | null;
   bestSeason: string[];
   guideRequired: boolean;
+  simaksi?: DestinationSimaksi;
   description: string | null;
   categories: string[];
   estimatedCostPerPerson?: number | null;

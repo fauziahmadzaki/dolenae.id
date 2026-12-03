@@ -44,6 +44,18 @@ export interface DestinationAccess {
   distanceKm: number | null;
 }
 
+export interface DestinationSimaksi {
+  required: boolean;
+  url: string | null;
+  provider: string | null;
+  feeWeekday: number | null;
+  feeWeekend: number | null;
+  quotaInfo: string | null;
+  requirements: string[];
+  notes: string | null;
+  verifiedAt: string | null;
+}
+
 /**
  * Count of published facilities per category, keyed by the mobile amenity name
  * (Toilet, Warung, Parkir, Homestay dekat, Mushola, …).
@@ -70,6 +82,7 @@ export interface PublicDestination {
   elevationMeters: number | null;
   images: string[];
   guideRequired: boolean;
+  simaksi: DestinationSimaksi;
   status: DestinationStatus;
   verified: boolean;
   categoryIds: string[];
@@ -96,6 +109,7 @@ export interface CreateDestinationDto {
   elevationMeters?: number | null;
   images?: string[];
   guideRequired?: boolean;
+  simaksi?: Partial<DestinationSimaksi>;
   status?: DestinationStatus;
   categoryIds?: string[];
 }

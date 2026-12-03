@@ -31,6 +31,25 @@ Destinasi alam (gunung, bukit, danau, air terjun, dsb).
 
 Nilai `difficulty`: `ramah-pemula` | `menengah` | `sulit`.
 
+**SIMAKSI (surat izin masuk kawasan konservasi):** API menambahkan objek
+`simaksi` pada destinasi dengan field `required` (boolean), `url` (portal resmi),
+`provider` (pengelola), `feeWeekday` dan `feeWeekend` (tarif WNI dalam rupiah),
+`quotaInfo`, `requirements[]`, `notes`, serta `verifiedAt` (waktu verifikasi
+ISO 8601). Objek dapat kosong/null bila informasi belum tersedia.
+
+Di PostgreSQL, data tersebut disimpan sebagai sembilan kolom datar pada tabel
+`destinations` (migrasi `0018_destination_simaksi.sql`):
+`simaksi_required` (boolean, default `false`, not null), `simaksi_url`
+(varchar(500)), `simaksi_provider` (varchar(160)), `simaksi_fee_weekday` dan
+`simaksi_fee_weekend` (integer), `simaksi_quota_info` (varchar(240)),
+`simaksi_requirements` (text[], default `{}`, not null), `simaksi_notes` (text),
+dan `simaksi_verified_at` (timestamp with time zone).
+
+Endpoint admin-only `POST /api/admin/ai/extract-simaksi` mengembalikan draf
+pratinjau ekstraksi Gemini dari PDF, gambar, atau teks. Endpoint ini tidak pernah
+menulis hasil ekstraksi langsung ke database; admin meninjau dan menerapkannya
+secara manual.
+
 > Implementasi backend (`apps/backend/src/db/models/`) menyimpan geografi dan
 > akses sebagai kolom datar (`province`, `regency`, `district`, `latitude`,
 > `longitude`, `accessPoint`, `accessDescription`, `accessTransport`,

@@ -458,4 +458,138 @@ describe("Destination CRUD API (/api/destinations)", () => {
       expect(res.body.data).toEqual({ id: mockDestination.id, deleted: true });
     });
   });
+
+  describe("SIMAKSI validation & persistence", () => {
+    it("rejects non-HTTPS or localhost SIMAKSI URL with 422", async () => {
+      const resHttp = await request(app)
+        .post("/api/destinations")
+        .auth(adminToken, { type: "bearer" })
+        .send({
+          name: "Gunung Uji",
+          simaksi: {
+            required: true,
+            url: "http://simaksi.example.com",
+          },
+        });
+      expect(resHttp.status).toBe(422);
+
+      const resLocal = await request(app)
+        .post("/api/destinations")
+        .auth(adminToken, { type: "bearer" })
+        .send({
+          name: "Gunung Uji",
+          simaksi: {
+            required: true,
+            url: "https://localhost/simaksi",
+          },
+        });
+      expect(resLocal.status).toBe(422);
+    });
+
+    it("creates a destination with valid SIMAKSI metadata and maps it in response", async () => {
+      const simaksiRow = {
+        ...mockDestination,
+        simaksiRequired: true,
+        simaksiUrl: "https://booking.bromotenggersemeru.org/",
+        simaksiProvider: "BBTNBTS",
+        simaksiFeeWeekday: 29000,
+        simaksiFeeWeekend: 34000,
+        simaksiQuotaInfo: "Kuota online",
+        simaksiRequirements: ["KTP asli", "Surat sehat"],
+        simaksiNotes: "Booking H-1",
+        simaksiVerifiedAt: new Date("2026-12-01T00:00:00.000Z"),
+      };
+      vi.spyOn(destinationRepository, "slugExists").mockResolvedValueOnce(false);
+      const createSpy = vi
+        .spyOn(destinationRepository, "create")
+        .mockResolvedValueOnce(simaksiRow);
+      vi.spyOn(destinationRepository, "findById").mockResolvedValueOnce(simaksiRow);
+      vi.spyOn(destinationRepository, "findCategoryIds").mockResolvedValueOnce([]);
+
+      const res = await request(app)
+        .post("/api/destinations")
+        .auth(adminToken, { type: "bearer" })
+        .send({
+          name: "Gunung Bromo",
+          simaksi: {
+            required: true,
+            url: "https://booking.bromotenggersemeru.org/",
+            provider: "BBTNBTS",
+            feeWeekday: 29000,
+            feeWeekend: 34000,
+            quotaInfo: "Kuota online",
+            requirements: ["KTP asli", "ktp asli", "Surat sehat"],
+            notes: "Booking H-1",
+            verifiedAt: "2026-12-01T00:00:00.000Z",
+          },
+        });
+
+      expect(res.status).toBe(201);
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          simaksiRequired: true,
+          simaksiUrl: "https://booking.bromotenggersemeru.org/",
+          simaksiRequirements: ["KTP asli", "Surat sehat"],
+        }),
+      );
+      expect(res.body.data.simaksi).toEqual({
+        required: true,
+        url: "https://booking.bromotenggersemeru.org/",
+        provider: "BBTNBTS",
+        feeWeekday: 29000,
+        feeWeekend: 34000,
+        quotaInfo: "Kuota online",
+        requirements: ["KTP asli", "Surat sehat"],
+        notes: "Booking H-1",
+        verifiedAt: "2026-12-01T00:00:00.000Z",
+      });
+    });
+
+    it("resets simaksiVerifiedAt to null on PATCH when SIMAKSI content changes with omitted or old verifiedAt", async () => {
+      const existingRow = {
+        ...mockDestination,
+        simaksiRequired: true,
+        simaksiUrl: "https://booking.bromotenggersemeru.org/",
+        simaksiProvider: "BBTNBTS",
+        simaksiFeeWeekday: 29000,
+        simaksiFeeWeekend: 34000,
+        simaksiQuotaInfo: "Kuota online",
+        simaksiRequirements: ["KTP asli"],
+        simaksiNotes: null,
+        simaksiVerifiedAt: new Date("2026-12-01T00:00:00.000Z"),
+      };
+      const updatedRow = {
+        ...existingRow,
+        simaksiUrl: "https://portal-baru.bromotenggersemeru.org/",
+        simaksiVerifiedAt: null,
+      };
+      vi.spyOn(destinationRepository, "findById")
+        .mockResolvedValueOnce(existingRow)
+        .mockResolvedValueOnce(updatedRow);
+      const updateSpy = vi
+        .spyOn(destinationRepository, "update")
+        .mockResolvedValueOnce(updatedRow);
+      vi.spyOn(destinationRepository, "findCategoryIds").mockResolvedValueOnce([]);
+
+      const res = await request(app)
+        .patch(`/api/destinations/${mockDestination.id}`)
+        .auth(adminToken, { type: "bearer" })
+        .send({
+          simaksi: {
+            url: "https://portal-baru.bromotenggersemeru.org/",
+            verifiedAt: "2026-12-01T00:00:00.000Z",
+          },
+        });
+
+      expect(res.status).toBe(200);
+      expect(updateSpy).toHaveBeenCalledWith(
+        mockDestination.id,
+        expect.objectContaining({
+          simaksiUrl: "https://portal-baru.bromotenggersemeru.org/",
+          simaksiVerifiedAt: null,
+        }),
+      );
+      expect(res.body.data.simaksi.verifiedAt).toBeNull();
+    });
+  });
 });

@@ -127,6 +127,13 @@
       "when": 1796011504195,
       "tag": "0017_users_google_id_unique",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796097904195,
+      "tag": "0018_destination_simaksi",
+      "breakpoints": true
     }
   ]
 }

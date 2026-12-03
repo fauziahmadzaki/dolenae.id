@@ -1,10 +1,17 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { AppConfig } from "../../src/config/AppConfig";
 import { settingsService } from "../../src/services/SettingsService";
+import { bmkgService } from "../../src/services/BmkgService";
 import { aiService } from "../../src/services/ai/AiService";
 import { geminiService } from "../../src/services/ai/GeminiService";
-import { itineraryService } from "../../src/services/ai/ItineraryService";
+import { itineraryService, resolveCatalogSimaksiFee } from "../../src/services/ai/ItineraryService";
 import { aiPayloadValidator } from "../../src/services/ai/AiPayloadValidator";
+import { createPlanSchema } from "../../src/schemas/plan.schema";
+import {
+  buildSimaksiGroundedLines,
+  capGroundedLines,
+} from "../../src/services/ai/SimaksiChecklistHelper";
 import type { AiContext } from "../../src/types/ai";
 
 const destinationId = "11111111-1111-4111-a111-111111111111";
@@ -2044,5 +2051,1243 @@ describe("AI itinerary", () => {
     expect(result.briefing.grounded.join(" ")).toContain("fasilitas katalog");
     expect(result.briefing.general.join(" ")).toContain("9.178.888");
     expect(result.briefing.warnings.join(" ")).toContain("melebihi budget");
+  });
+
+  it("enriches deterministic itinerary and validator grounded facts with SIMAKSI data", () => {
+    const first = context.destinations[0]!;
+    const simaksiContext: AiContext = {
+      ...context,
+      destinations: [
+        {
+          ...first,
+          simaksi: {
+            required: true,
+            url: "https://booking.bromotenggersemeru.org/",
+            provider: "BBTNBTS",
+            feeWeekday: 29000,
+            feeWeekend: 34000,
+            quotaInfo: "Kuota 2500/hari",
+            requirements: ["KTP asli", "Surat sehat"],
+            notes: null,
+            verifiedAt: null,
+          },
+        },
+      ],
+    };
+
+    const det = itineraryService.build(simaksiContext, { durationDays: 1 });
+    expect(det.checklistItems.some((i) => i.name.includes("Tiket / SIMAKSI") && i.estimatedCost === 29000)).toBe(true);
+    expect(det.checklistItems.some((i) => i.name.includes("Daftar SIMAKSI") && i.category === "administrasi")).toBe(true);
+    expect(det.briefing.grounded.join(" ")).toContain("BBTNBTS");
+    expect(det.briefing.warnings.join(" ")).toContain("SIMAKSI");
+
+    const validated = aiPayloadValidator.validate(
+      {
+        itinerary: {
+          title: "Uji",
+          summary: "Ringkas",
+          days: [
+            {
+              day: 1,
+              title: "Hari 1",
+              items: [
+                {
+                  destinationId,
+                  destinationName: "Gunung Uji",
+                  routeId: null,
+                  activity: "Pendakian",
+                },
+              ],
+            },
+          ],
+        },
+        briefing: { grounded: [], general: [], warnings: [] },
+        checklist: ["KTP"],
+      },
+      simaksiContext,
+      "gemini",
+      "gemini-3.5-flash-lite",
+    );
+    expect(validated?.briefing.grounded.join(" ")).toContain("Izin/SIMAKSI Gunung Uji");
+    expect(validated?.briefing.grounded.join(" ")).toContain("https://booking.bromotenggersemeru.org/");
+  });
+
+  it("resolves catalog SIMAKSI fee by startDate (including weekday=0) in both fallback and Gemini validator", () => {
+    const simaksi = {
+      required: true,
+      url: "https://booking.bromotenggersemeru.org/",
+      provider: "BBTNBTS",
+      feeWeekday: 0,
+      feeWeekend: 50000,
+      quotaInfo: "Kuota online",
+      requirements: ["KTP asli"],
+      notes: null,
+      verifiedAt: null,
+    };
+
+    expect(resolveCatalogSimaksiFee(simaksi, "2026-12-04")).toBe(0); // Friday
+    expect(resolveCatalogSimaksiFee(simaksi, "2026-12-05")).toBe(50000); // Saturday
+    expect(resolveCatalogSimaksiFee(simaksi, undefined)).toBe(50000);
+
+    const first = context.destinations[0]!;
+    const simaksiContext: AiContext = {
+      ...context,
+      preference: { startDate: "2026-12-05" },
+      destinations: [{ ...first, simaksi }],
+    };
+
+    const detWeekend = itineraryService.build(simaksiContext, {
+      durationDays: 1,
+      startDate: "2026-12-05",
+    });
+    const detFeeWeekend = detWeekend.checklistItems.find((i) =>
+      i.name.includes("Tiket / SIMAKSI"),
+    );
+    expect(detFeeWeekend?.estimatedCost).toBe(50000);
+
+    const detWeekday = itineraryService.build(
+      { ...simaksiContext, preference: { startDate: "2026-12-04" } },
+      { durationDays: 1, startDate: "2026-12-04" },
+    );
+    const detFeeWeekday = detWeekday.checklistItems.find((i) =>
+      i.name.includes("Tiket / SIMAKSI"),
+    );
+    expect(detFeeWeekday?.estimatedCost).toBe(0);
+
+    const validated = aiPayloadValidator.validate(
+      {
+        itinerary: {
+          title: "Uji",
+          summary: "Ringkas",
+          days: [
+            {
+              day: 1,
+              title: "Hari 1",
+              items: [
+                {
+                  destinationId,
+                  destinationName: "Gunung Uji",
+                  routeId: null,
+                  activity: "Pendakian",
+                },
+              ],
+            },
+          ],
+        },
+        briefing: { grounded: [], general: [], warnings: [] },
+        checklistItems: [
+          {
+            name: "Tiket / SIMAKSI Gunung Uji",
+            category: "biaya",
+            estimatedCost: 999999,
+            isRequired: true,
+          },
+        ],
+      },
+      simaksiContext,
+      "gemini",
+      "gemini-3.5-flash-lite",
+    );
+    const reconciledFee = validated?.checklistItems.find((i) =>
+      i.name.includes("Tiket / SIMAKSI"),
+    );
+    expect(reconciledFee?.estimatedCost).toBe(50000);
+    expect(
+      validated?.checklistItems.some((i) =>
+        i.name.includes("Daftar SIMAKSI Gunung Uji"),
+      ),
+    ).toBe(true);
+  });
+
+  it("M1/M2/M4: scopes SIMAKSI to scheduled destinations, dedupes Gemini fees, bounds note <= 300, and uses neutral unverified label", () => {
+    const unscheduledId = "99999999-9999-4999-a999-999999999999";
+    const first = context.destinations[0]!;
+    const longReq = "Surat keterangan sehat resmi dari puskesmas atau klinik maksimal H-3 keberangkatan pendakian gunung nasional";
+    const multiContext: AiContext = {
+      ...context,
+      preference: { startDate: "2026-12-05" },
+      destinations: [
+        {
+          ...first,
+          simaksi: {
+            required: true,
+            url: "https://booking.bromotenggersemeru.org/jalur-resmi-pendakian",
+            provider: "Balai Besar Taman Nasional Bromo Tengger Semeru Jawa Timur",
+            feeWeekday: 29000,
+            feeWeekend: 34000,
+            quotaInfo: "Kuota online 2500 pendaki/hari wajib booking H-3",
+            requirements: [longReq, `${longReq} 2`, `${longReq} 3`],
+            notes: null,
+            verifiedAt: null,
+          },
+        },
+        {
+          ...first,
+          id: unscheduledId,
+          name: "Gunung Tidak Terjadwal",
+          slug: "gunung-tidak-terjadwal",
+          simaksi: {
+            required: true,
+            url: "https://simaksi.unscheduled.go.id/",
+            provider: "Pengelola Lain",
+            feeWeekday: 150000,
+            feeWeekend: 200000,
+            quotaInfo: null,
+            requirements: ["KTP"],
+            notes: null,
+            verifiedAt: "2026-12-01T00:00:00.000Z",
+          },
+        },
+      ],
+    };
+
+    const validated = aiPayloadValidator.validate(
+      {
+        itinerary: {
+          title: "Uji",
+          summary: "Ringkas",
+          days: [
+            {
+              day: 1,
+              title: "Hari 1",
+              items: [
+                {
+                  destinationId,
+                  destinationName: "Gunung Uji",
+                  routeId: null,
+                  activity: "Pendakian",
+                },
+              ],
+            },
+          ],
+        },
+        briefing: { grounded: [], general: [], warnings: [] },
+        checklistItems: [
+          {
+            name: "Biaya SIMAKSI",
+            category: "biaya",
+            estimatedCost: 75000,
+            isRequired: true,
+          },
+          {
+            name: "Izin SIMAKSI",
+            category: "administrasi",
+            estimatedCost: null,
+            isRequired: true,
+          },
+        ],
+      },
+      multiContext,
+      "gemini",
+      "gemini-3.5-flash-lite",
+    );
+
+    expect(validated).not.toBeNull();
+    // Unscheduled destination must not appear in checklist
+    expect(
+      validated!.checklistItems.some((i) =>
+        i.name.includes("Gunung Tidak Terjadwal"),
+      ),
+    ).toBe(false);
+    // Gemini's duplicate "Biaya SIMAKSI" and "Izin SIMAKSI" must be stripped
+    expect(
+      validated!.checklistItems.filter((i) => i.category === "biaya"),
+    ).toHaveLength(1);
+    expect(
+      validated!.checklistItems.filter((i) => i.category === "administrasi"),
+    ).toHaveLength(1);
+    // All notes <= 300 chars and pass createPlanSchema
+    for (const item of validated!.checklistItems) {
+      if (item.note) expect(item.note.length).toBeLessThanOrEqual(300);
+    }
+    const planCheck = createPlanSchema.safeParse({
+      title: "Rencana Uji",
+      startDate: "2026-12-05",
+      endDate: "2026-12-06",
+      peopleCount: 1,
+      totalBudget: 34000,
+      originProvince: "Jawa Timur",
+      note: "",
+      summary: validated!.itinerary.summary,
+      engine: "gemini",
+      destinationIds: [destinationId],
+      briefing: validated!.briefing,
+      days: validated!.itinerary.days,
+      sources: validated!.sources,
+      checklist: validated!.checklistItems,
+      checklistReady: false,
+    });
+    expect(planCheck.success).toBe(true);
+
+    // Unverified portal uses neutral label in both validator & deterministic builder
+    expect(validated!.briefing.grounded.join(" ")).toContain(
+      "Tautan SIMAKSI (belum diverifikasi) Gunung Uji: https://booking.bromotenggersemeru.org/jalur-resmi-pendakian",
+    );
+    expect(validated!.briefing.grounded.join(" ")).not.toContain("Portal resmi SIMAKSI");
+
+    const detUnverified = itineraryService.build(
+      { ...multiContext, destinations: [multiContext.destinations[0]!] },
+      { durationDays: 1 },
+    );
+    expect(detUnverified.briefing.grounded.join(" ")).toContain(
+      "Tautan SIMAKSI (belum diverifikasi) Gunung Uji:",
+    );
+  });
+
+  it("AiService.generate() enriches short Gemini checklist only for scheduled destinations", async () => {
+    const unscheduledId = "88888888-8888-4888-a888-888888888888";
+    const first = context.destinations[0]!;
+    const twoDestContext: AiContext = {
+      ...context,
+      preference: { durationDays: 1 },
+      destinations: [
+        {
+          ...first,
+          simaksi: {
+            required: true,
+            url: "https://booking.gununguji.id/",
+            provider: "Pengelola Uji",
+            feeWeekday: 10000,
+            feeWeekend: 10000,
+            quotaInfo: null,
+            requirements: [],
+            notes: null,
+            verifiedAt: "2026-12-01T00:00:00.000Z",
+          },
+        },
+        {
+          ...first,
+          id: unscheduledId,
+          name: "Gunung Luar Jadwal",
+          slug: "gunung-luar-jadwal",
+          simaksi: {
+            required: true,
+            url: "https://booking.luarjadwal.id/",
+            provider: "Pengelola Luar",
+            feeWeekday: 90000,
+            feeWeekend: 90000,
+            quotaInfo: null,
+            requirements: [],
+            notes: null,
+            verifiedAt: "2026-12-01T00:00:00.000Z",
+          },
+        },
+      ],
+    };
+
+    vi.spyOn(
+      (await import("../../src/services/ai/RetrievalService")).aiRetrieval,
+      "build",
+    ).mockResolvedValueOnce(twoDestContext);
+    vi.spyOn(
+      (await import("../../src/repositories/AiRepository")).aiRepository,
+      "countSince",
+    ).mockResolvedValueOnce(0);
+    vi.spyOn(
+      (await import("../../src/repositories/AiRepository")).aiRepository,
+      "save",
+    ).mockResolvedValueOnce({} as never);
+
+    vi.spyOn(geminiService, "generate").mockResolvedValueOnce({
+      itinerary: {
+        title: "Rencana Uji",
+        summary: "Satu destinasi",
+        days: [
+          {
+            day: 1,
+            title: "Hari 1",
+            items: [
+              {
+                destinationId,
+                destinationName: "Gunung Uji",
+                routeId: null,
+                activity: "Pendakian",
+              },
+            ],
+          },
+        ],
+      },
+      briefing: { grounded: [], general: [], warnings: [] },
+      checklist: ["Air minum"],
+      checklistItems: [
+        {
+          name: "Air minum",
+          category: "perlengkapan",
+          estimatedCost: 15000,
+          isRequired: true,
+        },
+      ],
+      sources: [{ type: "destination", id: destinationId, label: "Gunung Uji" }],
+      engine: "gemini",
+      model: "gemini-3.5-flash-lite",
+    });
+
+    const result = await aiService.generate(
+      "11111111-1111-4111-a111-111111111111",
+      { durationDays: 1 },
+      { refresh: true },
+    );
+
+    expect(
+      result.checklistItems.some((i) => i.name.includes("Gunung Uji")),
+    ).toBe(true);
+    expect(
+      result.checklistItems.some((i) => i.name.includes("Gunung Luar Jadwal")),
+    ).toBe(false);
+    expect(
+      result.checklistItems.some((i) => i.estimatedCost === 90000),
+    ).toBe(false);
+  });
+
+  it("keeps briefing.grounded <= 600 chars with intact 500-char URL on its own line and passes createPlanSchema", () => {
+    const longName = "Gunung ".padEnd(120, "A");
+    const longProvider = "Balai Besar ".padEnd(160, "B");
+    const longQuota = "Kuota ".padEnd(240, "C");
+    const longUrl = `https://booking.bromotenggersemeru.org/${"x".repeat(461)}`;
+    expect(longUrl.length).toBe(500);
+
+    const first = context.destinations[0]!;
+    const maxContext: AiContext = {
+      ...context,
+      destinations: [
+        {
+          ...first,
+          name: longName,
+          simaksi: {
+            required: true,
+            url: longUrl,
+            provider: longProvider,
+            feeWeekday: 29000,
+            feeWeekend: 34000,
+            quotaInfo: longQuota,
+            requirements: ["KTP"],
+            notes: null,
+            verifiedAt: "2026-12-01T00:00:00.000Z",
+          },
+        },
+      ],
+    };
+
+    const det = itineraryService.build(maxContext, { durationDays: 1 });
+    for (const line of det.briefing.grounded) {
+      expect(line.length).toBeLessThanOrEqual(600);
+    }
+    expect(det.briefing.grounded.some((l) => l.includes(longUrl))).toBe(true);
+
+    const detPlan = createPlanSchema.safeParse({
+      title: "Rencana Maks",
+      startDate: "2026-12-05",
+      endDate: "2026-12-06",
+      peopleCount: 1,
+      totalBudget: 34000,
+      originProvince: "Jawa Timur",
+      note: "",
+      summary: det.itinerary.summary,
+      engine: "deterministic",
+      destinationIds: [destinationId],
+      briefing: det.briefing,
+      days: det.itinerary.days,
+      sources: det.sources,
+      checklist: det.checklistItems,
+      checklistReady: false,
+    });
+    expect(detPlan.success).toBe(true);
+
+    const val = aiPayloadValidator.validate(
+      {
+        itinerary: {
+          title: "Uji Maks",
+          summary: "Ringkas",
+          days: [
+            {
+              day: 1,
+              title: "Hari 1",
+              items: [
+                {
+                  destinationId,
+                  destinationName: longName,
+                  routeId: null,
+                  activity: "Pendakian",
+                },
+              ],
+            },
+          ],
+        },
+        briefing: { grounded: [], general: [], warnings: [] },
+        checklist: ["KTP"],
+      },
+      maxContext,
+      "gemini",
+      "gemini-3.5-flash-lite",
+    );
+    expect(val).not.toBeNull();
+    for (const line of val!.briefing.grounded) {
+      expect(line.length).toBeLessThanOrEqual(600);
+    }
+    expect(val!.briefing.grounded.some((l) => l.includes(longUrl))).toBe(true);
+
+    const valPlan = createPlanSchema.safeParse({
+      title: "Rencana Val Maks",
+      startDate: "2026-12-05",
+      endDate: "2026-12-06",
+      peopleCount: 1,
+      totalBudget: 34000,
+      originProvince: "Jawa Timur",
+      note: "",
+      summary: val!.itinerary.summary,
+      engine: "gemini",
+      destinationIds: [destinationId],
+      briefing: val!.briefing,
+      days: val!.itinerary.days,
+      sources: val!.sources,
+      checklist: val!.checklistItems,
+      checklistReady: false,
+    });
+    expect(valPlan.success).toBe(true);
+  });
+
+  it("menjaga batas 30 baris briefing.grounded dan mempertahankan URL SIMAKSI saat 7 destinasi x 3 fasilitas + rute + post-reasoning", () => {
+    const denseDestinations = Array.from({ length: 7 }, (_, idx) => ({
+      id: `11111111-1111-4111-a111-11111111110${idx + 1}`,
+      name: `Gunung Padat ${idx + 1}`,
+      slug: `gunung-padat-${idx + 1}`,
+      tagline: `Puncak padat ${idx + 1}`,
+      images: ["https://example.test/gunung.jpg"],
+      province: idx % 2 === 0 ? "Jawa Timur" : "Jawa Tengah",
+      regency: `Kabupaten ${idx + 1}`,
+      difficulty: "menengah" as const,
+      elevationMeters: 2400 + idx * 100,
+      bestSeason: ["Juli", "Agustus"],
+      guideRequired: false,
+      description: `Destinasi padat ${idx + 1}.`,
+      categories: ["Gunung", "Hiking"],
+      simaksi: {
+        required: true,
+        url: `https://booking.example.id/simaksi-${idx + 1}`,
+        provider: `Balai Taman Nasional ${idx + 1}`,
+        feeWeekday: 20000,
+        feeWeekend: 30000,
+        quotaInfo: "150 pendaki/hari",
+        requirements: ["KTP"],
+        notes: null,
+        verifiedAt: "2026-01-10T00:00:00Z",
+      },
+    }));
+
+    const denseRoutes = denseDestinations.map((dest, idx) => ({
+      id: `22222222-2222-4222-a222-22222222220${idx + 1}`,
+      destinationId: dest.id,
+      name: `Jalur Utama ${idx + 1}`,
+      status: "open" as const,
+      totalDistanceKm: 8 + idx,
+      totalGainMeters: 900 + idx * 50,
+      estimatedDurationMinutes: 300,
+    }));
+
+    const denseSupports = denseDestinations.flatMap((dest, dIdx) =>
+      (["penginapan", "makanan", "transportasi"] as const).map(
+        (category, sIdx) => ({
+          id: `33333333-3333-4333-a333-33333333${String(dIdx * 3 + sIdx + 1).padStart(4, "0")}`,
+          destinationId: dest.id,
+          category,
+          name: `Layanan ${dIdx + 1}-${sIdx + 1}`,
+          priceLabel: "Rp 50.000",
+          priceMin: 50000,
+          priceMax: 100000,
+          unit: "paket",
+        }),
+      ),
+    );
+
+    const denseContext: AiContext = {
+      ...context,
+      preference: {
+        days: 7,
+        startDate: "2026-07-04",
+        peopleCount: 2,
+        budgetPerPerson: 250000,
+        needsAccommodation: true,
+        destinationIds: denseDestinations.map((d) => d.id),
+      },
+      destinations: denseDestinations,
+      routes: denseRoutes,
+      supports: denseSupports,
+      relaxed: [],
+      queryMatched: true,
+      unmatchedTerms: [],
+      invalidDestinationIds: [],
+    };
+
+    const det = itineraryService.build(denseContext);
+    expect(det.briefing.grounded.length).toBeLessThanOrEqual(30);
+    expect(det.briefing.general.length).toBeLessThanOrEqual(30);
+    expect(det.briefing.warnings.length).toBeLessThanOrEqual(30);
+    for (const dest of denseDestinations) {
+      expect(
+        det.briefing.grounded.some((l) => l.includes(dest.simaksi!.url!)),
+      ).toBe(true);
+    }
+    for (const line of [
+      ...det.briefing.grounded,
+      ...det.briefing.general,
+      ...det.briefing.warnings,
+    ]) {
+      expect(line.length).toBeLessThanOrEqual(600);
+    }
+
+    const detPlan = createPlanSchema.safeParse({
+      title: det.itinerary.title,
+      startDate: "2026-07-04",
+      endDate: "2026-07-10",
+      peopleCount: 2,
+      totalBudget: 250000,
+      originProvince: "Jawa Timur",
+      note: "",
+      summary: det.itinerary.summary,
+      engine: "deterministic",
+      destinationIds: denseDestinations.map((d) => d.id),
+      briefing: det.briefing,
+      days: det.itinerary.days,
+      sources: det.sources,
+      checklist: det.checklistItems,
+      checklistReady: false,
+    });
+    expect(detPlan.success).toBe(true);
+
+    const validated = aiPayloadValidator.validate(
+      {
+        itinerary: {
+          title: "Rencana Padat 7 Hari",
+          summary: "Ringkasan padat.",
+          days: denseDestinations.map((dest, idx) => ({
+            day: idx + 1,
+            title: `Hari ${idx + 1}`,
+            items: [
+              {
+                destinationId: dest.id,
+                destinationName: dest.name,
+                routeId: denseRoutes[idx]!.id,
+                activity: "Pendakian",
+              },
+            ],
+          })),
+        },
+        briefing: { grounded: [], general: [], warnings: [] },
+        checklist: ["KTP"],
+      },
+      denseContext,
+      "gemini",
+      "gemini-3.5-flash-lite",
+    );
+    expect(validated).not.toBeNull();
+    const postChecked = itineraryService.applyPostReasoningChecks(
+      validated!,
+      denseContext,
+      denseContext.preference,
+    );
+    expect(postChecked.briefing.grounded.length).toBeLessThanOrEqual(30);
+    for (const dest of denseDestinations) {
+      expect(
+        postChecked.briefing.grounded.some((l) =>
+          l.includes(dest.simaksi!.url!),
+        ),
+      ).toBe(true);
+    }
+
+    const valPlan = createPlanSchema.safeParse({
+      title: postChecked.itinerary.title,
+      startDate: "2026-07-04",
+      endDate: "2026-07-10",
+      peopleCount: 2,
+      totalBudget: 250000,
+      originProvince: "Jawa Timur",
+      note: "",
+      summary: postChecked.itinerary.summary,
+      engine: "gemini",
+      destinationIds: denseDestinations.map((d) => d.id),
+      briefing: postChecked.briefing,
+      days: postChecked.itinerary.days,
+      sources: postChecked.sources,
+      checklist: postChecked.checklistItems,
+      checklistReady: false,
+    });
+    expect(valPlan.success).toBe(true);
+  });
+
+  it("menjaga batas 30 baris briefing.warnings saat attachLiveBmkgWarnings dan attachQueryNotice dijalankan", async () => {
+    const base = itineraryService.build(context);
+    const fullWarnings = Array.from(
+      { length: 30 },
+      (_, idx) => `Peringatan awal #${idx + 1}: ${"x".repeat(620)}`,
+    );
+    const crowdedPayload = {
+      ...base,
+      briefing: {
+        ...base.briefing,
+        warnings: fullWarnings,
+      },
+    };
+
+    const noticeResult = aiService.attachQueryNotice(crowdedPayload, {
+      ...context,
+      queryMatched: false,
+      unmatchedTerms: ["Gunung Misterius"],
+      invalidDestinationIds: ["99999999-9999-4999-a999-999999999999"],
+    });
+    expect(noticeResult.briefing.warnings.length).toBeLessThanOrEqual(30);
+    for (const w of noticeResult.briefing.warnings) {
+      expect(w.length).toBeLessThanOrEqual(600);
+    }
+
+    const bmkgSpy = vi.spyOn(bmkgService, "getAlertsFeed").mockResolvedValue({
+      fetchedAt: "2026-07-04T00:00:00Z",
+      items: [
+        {
+          id: "bmkg-1",
+          kind: "weather",
+          title: "Peringatan Cuaca BMKG",
+          body: `Hujan lebat di Gunung Uji ${"y".repeat(620)}`,
+          severity: "high",
+          issuedAt: "2026-07-04T00:00:00Z",
+          sourceUrl: "https://bmkg.go.id",
+        },
+        {
+          id: "bmkg-2",
+          kind: "quake",
+          title: "Info Gempa BMKG",
+          body: "Gempa M4.5 dirasakan ringan. Sumber: BMKG",
+          severity: "medium",
+          issuedAt: "2026-07-04T00:00:00Z",
+          sourceUrl: "https://bmkg.go.id",
+        },
+      ],
+    });
+
+    try {
+      const enriched = await aiService.attachLiveBmkgWarnings(
+        noticeResult,
+        context,
+      );
+      expect(enriched.briefing.warnings.length).toBe(30);
+      for (const w of enriched.briefing.warnings) {
+        expect(w.length).toBeLessThanOrEqual(600);
+      }
+      expect(
+        enriched.briefing.warnings.some((w) =>
+          w.startsWith("Peringatan Cuaca BMKG:"),
+        ),
+      ).toBe(true);
+      expect(
+        enriched.briefing.warnings.some((w) =>
+          w.startsWith("Info Gempa BMKG:"),
+        ),
+      ).toBe(true);
+    } finally {
+      bmkgSpy.mockRestore();
+    }
+  });
+
+  it("menginvalidasi cache ai-v11 lama dan menghitung ulang dengan hash ai-v12 saat generate()", async () => {
+    const { aiRepository } = await import(
+      "../../src/repositories/AiRepository"
+    );
+    const { aiRetrieval } = await import(
+      "../../src/services/ai/RetrievalService"
+    );
+
+    const input = {
+      destinationIds: [destinationId],
+      durationDays: 1,
+      startDate: "2026-07-04",
+      peopleCount: 2,
+      budgetPerPerson: 250000,
+    };
+    const legacyV11Hash = createHash("sha256")
+      .update("ai-v11:")
+      .update(JSON.stringify(input, Object.keys(input).sort()))
+      .digest("hex");
+    const expectedV12Hash = createHash("sha256")
+      .update("ai-v12:")
+      .update(JSON.stringify(input, Object.keys(input).sort()))
+      .digest("hex");
+
+    const contextWithSimaksi: AiContext = {
+      ...context,
+      preference: input,
+      destinations: [
+        {
+          ...context.destinations[0]!,
+          simaksi: {
+            required: true,
+            url: "https://booking.example.id/simaksi-resmi",
+            provider: "Balai TN",
+            feeWeekday: 20000,
+            feeWeekend: 30000,
+            quotaInfo: "100/hari",
+            requirements: ["KTP"],
+            notes: null,
+            verifiedAt: "2026-01-10T00:00:00Z",
+          },
+        },
+      ],
+    };
+
+    const basePayload = itineraryService.build(contextWithSimaksi);
+    const staleV11Payload = {
+      ...basePayload,
+      briefing: {
+        ...basePayload.briefing,
+        grounded: Array.from(
+          { length: 31 },
+          (_, idx) => `Fasilitas Warung Uji #${idx + 1}: Rp 20.000.`,
+        ),
+      },
+    };
+
+    const findRecentSpy = vi
+      .spyOn(aiRepository, "findRecent")
+      .mockImplementation(async (_userId, hash) =>
+        hash === legacyV11Hash
+          ? ({
+              id: "cache-v11",
+              requestHash: legacyV11Hash,
+              resultJson: staleV11Payload,
+              createdAt: new Date(),
+            } as never)
+          : undefined,
+      );
+    const countSinceSpy = vi
+      .spyOn(aiRepository, "countSince")
+      .mockResolvedValue(0);
+    const saveSpy = vi
+      .spyOn(aiRepository, "save")
+      .mockResolvedValue({} as never);
+    const retrievalSpy = vi
+      .spyOn(aiRetrieval, "build")
+      .mockResolvedValue(contextWithSimaksi);
+    const geminiSpy = vi.spyOn(geminiService, "generate").mockResolvedValue(null);
+    const settingsSpy = vi
+      .spyOn(settingsService, "getGeminiConfig")
+      .mockResolvedValue({
+        apiKey: null,
+        model: AppConfig.load().aiModel,
+      });
+    const bmkgSpy = vi.spyOn(bmkgService, "getAlertsFeed").mockResolvedValue({
+      fetchedAt: "2026-07-04T00:00:00Z",
+      items: [],
+    });
+
+    try {
+      const generated = await aiService.generate(
+        "11111111-1111-4111-a111-111111111111",
+        input,
+      );
+
+      expect(findRecentSpy).toHaveBeenCalledWith(
+        "11111111-1111-4111-a111-111111111111",
+        expectedV12Hash,
+        expect.any(Date),
+      );
+      expect(findRecentSpy.mock.calls[0]?.[1]).not.toBe(legacyV11Hash);
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+      expect(generated.briefing.grounded.length).toBeLessThanOrEqual(30);
+      expect(
+        generated.briefing.grounded.some((l) =>
+          l.includes("https://booking.example.id/simaksi-resmi"),
+        ),
+      ).toBe(true);
+
+      const parsed = createPlanSchema.safeParse({
+        title: generated.itinerary.title,
+        startDate: "2026-07-04",
+        endDate: "2026-07-04",
+        peopleCount: 2,
+        totalBudget: 250000,
+        originProvince: "Jawa Timur",
+        note: "",
+        summary: generated.itinerary.summary,
+        engine: generated.engine,
+        destinationIds: [destinationId],
+        briefing: generated.briefing,
+        days: generated.itinerary.days,
+        sources: generated.sources,
+        checklist: generated.checklistItems,
+        checklistReady: false,
+      });
+      expect(parsed.success).toBe(true);
+    } finally {
+      findRecentSpy.mockRestore();
+      countSinceSpy.mockRestore();
+      saveSpy.mockRestore();
+      retrievalSpy.mockRestore();
+      geminiSpy.mockRestore();
+      settingsSpy.mockRestore();
+      bmkgSpy.mockRestore();
+    }
+  });
+
+  it("menormalisasi cache hit briefing.{grounded,general,warnings} meski BMKG kosong atau gagal", async () => {
+    const { aiRepository } = await import(
+      "../../src/repositories/AiRepository"
+    );
+
+    const input = {
+      destinationIds: [destinationId],
+      durationDays: 1,
+      startDate: "2026-07-04",
+      peopleCount: 1,
+      budgetPerPerson: 200000,
+    };
+
+    const basePayload = itineraryService.build(context);
+    const portalLine =
+      "Portal resmi SIMAKSI Gunung Uji: https://booking.example.id/gunung-uji";
+    const facilityLines = Array.from(
+      { length: 30 },
+      (_, idx) => `Warung Uji (makanan) #${idx + 1}: Rp 20.000.`,
+    );
+    const bloatedCachedPayload = {
+      ...basePayload,
+      sources: [
+        { type: "destination" as const, id: destinationId, label: "Gunung Uji" },
+        { type: "support" as const, id: supportId, label: "Warung Uji" },
+      ],
+      briefing: {
+        grounded: [...facilityLines, portalLine],
+        general: Array.from(
+          { length: 31 },
+          (_, idx) => `Catatan umum #${idx + 1}: ${"g".repeat(620)}`,
+        ),
+        warnings: Array.from(
+          { length: 31 },
+          (_, idx) => `Peringatan cache #${idx + 1}: ${"w".repeat(620)}`,
+        ),
+      },
+      recommendations: [
+        {
+          destinationId,
+          name: "Gunung Uji",
+          slug: "gunung-uji",
+          province: "Jawa Timur",
+          difficulty: "menengah" as const,
+          reason: "Cocok",
+        },
+      ],
+    };
+
+    const findRecentSpy = vi
+      .spyOn(aiRepository, "findRecent")
+      .mockResolvedValue({
+        id: "cache-bloated",
+        requestHash: "any",
+        resultJson: bloatedCachedPayload,
+        createdAt: new Date(),
+      } as never);
+    const countSinceSpy = vi
+      .spyOn(aiRepository, "countSince")
+      .mockResolvedValue(0);
+    const { destinationService } = await import(
+      "../../src/services/DestinationService"
+    );
+    const geoSpy = vi
+      .spyOn(destinationService, "findPublishedGeoTargetsByIds")
+      .mockResolvedValue([
+        {
+          id: destinationId,
+          name: "Gunung Uji",
+          province: "Jawa Timur",
+          district: "Kabupaten Uji",
+          latitude: -7.9,
+          longitude: 112.9,
+        },
+      ]);
+    const bmkgSpy = vi
+      .spyOn(bmkgService, "getAlertsFeed")
+      .mockResolvedValueOnce({
+        fetchedAt: "2026-07-04T00:00:00Z",
+        items: [],
+      })
+      .mockRejectedValueOnce(new Error("BMKG offline"));
+
+    try {
+      for (const runIdx of [0, 1]) {
+        const res = await aiService.generate(
+          "11111111-1111-4111-a111-111111111111",
+          input,
+        );
+        expect(res.briefing.grounded.length).toBeLessThanOrEqual(30);
+        expect(res.briefing.general.length).toBeLessThanOrEqual(30);
+        expect(res.briefing.warnings.length).toBeLessThanOrEqual(30);
+        expect(res.briefing.grounded).toContain(portalLine);
+        for (const line of [
+          ...res.briefing.grounded,
+          ...res.briefing.general,
+          ...res.briefing.warnings,
+        ]) {
+          expect(line.length).toBeLessThanOrEqual(600);
+        }
+
+        const parsed = createPlanSchema.safeParse({
+          title: res.itinerary.title,
+          startDate: "2026-07-04",
+          endDate: "2026-07-04",
+          peopleCount: 1,
+          totalBudget: 200000,
+          originProvince: "Jawa Timur",
+          note: "",
+          summary: res.itinerary.summary,
+          engine: res.engine,
+          destinationIds: [destinationId],
+          briefing: res.briefing,
+          days: res.itinerary.days,
+          sources: res.sources,
+          checklist: res.checklistItems,
+          checklistReady: false,
+        });
+        expect(parsed.success, `run ${runIdx}`).toBe(true);
+      }
+    } finally {
+      findRecentSpy.mockRestore();
+      countSinceSpy.mockRestore();
+      geoSpy.mockRestore();
+      bmkgSpy.mockRestore();
+    }
+  });
+
+  it("memotong ringkasan destinasi berawalan label portal >700 karakter ke <=600 dan menjaga URL SIMAKSI 500-char di Tier 0", () => {
+    const longSeasons = Array.from(
+      { length: 6 },
+      (_, idx) => `Musim Kemarau Panjang Wilayah Pegunungan Sektor ${idx + 1} (${"s".repeat(95)})`,
+    );
+    const genuineUrl500 = `https://booking.example.id/${"p".repeat(500 - "https://booking.example.id/".length)}`;
+    expect(genuineUrl500.length).toBe(500);
+
+    const adversarialDestinations = [
+      {
+        id: "11111111-1111-4111-a111-111111111201",
+        name: "Portal resmi SIMAKSI Gunung Panjang",
+        slug: "portal-resmi-simaksi-gunung-panjang",
+        tagline: "Puncak uji",
+        images: ["https://example.test/gunung.jpg"],
+        province: "Jawa Timur",
+        regency: "Kabupaten Uji",
+        difficulty: "menengah" as const,
+        elevationMeters: 2500,
+        bestSeason: longSeasons,
+        guideRequired: false,
+        description: "Destinasi dengan nama menyerupai label portal.",
+        categories: ["Gunung"],
+      },
+      {
+        id: "11111111-1111-4111-a111-111111111202",
+        name: "Tautan SIMAKSI (belum diverifikasi) Bukit Panjang",
+        slug: "tautan-simaksi-bukit-panjang",
+        tagline: "Bukit uji",
+        images: ["https://example.test/bukit.jpg"],
+        province: "Jawa Tengah",
+        regency: "Kabupaten Uji 2",
+        difficulty: "ramah-pemula" as const,
+        elevationMeters: 1600,
+        bestSeason: longSeasons,
+        guideRequired: false,
+        description: "Destinasi kedua dengan nama menyerupai label tautan.",
+        categories: ["Bukit"],
+      },
+      ...Array.from({ length: 5 }, (_, idx) => ({
+        id: `11111111-1111-4111-a111-11111111120${idx + 3}`,
+        name: `Gunung Asli ${idx + 1}`,
+        slug: `gunung-asli-${idx + 1}`,
+        tagline: `Puncak ${idx + 1}`,
+        images: ["https://example.test/gunung.jpg"],
+        province: "Jawa Barat",
+        regency: `Kabupaten ${idx + 3}`,
+        difficulty: "menengah" as const,
+        elevationMeters: 2200 + idx * 100,
+        bestSeason: ["Juli"],
+        guideRequired: false,
+        description: `Destinasi ${idx + 1}.`,
+        categories: ["Gunung"],
+        simaksi: {
+          required: true,
+          url: idx === 0 ? genuineUrl500 : `https://simaksi.example.id/gunung-${idx + 1}`,
+          provider: `Balai TN ${idx + 1}`,
+          feeWeekday: 25000,
+          feeWeekend: 35000,
+          quotaInfo: "100/hari",
+          requirements: ["KTP"],
+          notes: null,
+          verifiedAt: idx === 0 ? "2026-01-10T00:00:00Z" : null,
+        },
+      })),
+    ];
+
+    const adversarialRoutes = adversarialDestinations.map((dest, idx) => ({
+      id: `22222222-2222-4222-a222-22222222220${idx + 1}`,
+      destinationId: dest.id,
+      name: `Jalur ${idx + 1}`,
+      status: "open" as const,
+      totalDistanceKm: 7 + idx,
+      totalGainMeters: 800,
+      estimatedDurationMinutes: 240,
+    }));
+
+    const adversarialSupports = adversarialDestinations.flatMap((dest, dIdx) =>
+      (["penginapan", "makanan", "transportasi"] as const).map(
+        (category, sIdx) => ({
+          id: `33333333-3333-4333-a333-33333333${String(dIdx * 3 + sIdx + 1).padStart(4, "0")}`,
+          destinationId: dest.id,
+          category,
+          name: `Fasilitas ${dIdx + 1}-${sIdx + 1}`,
+          priceLabel: "Rp 40.000",
+          priceMin: 40000,
+          priceMax: 80000,
+          unit: "paket",
+        }),
+      ),
+    );
+
+    const adversarialContext: AiContext = {
+      ...context,
+      preference: {
+        days: 7,
+        startDate: "2026-07-04",
+        peopleCount: 2,
+        budgetPerPerson: 300000,
+        destinationIds: adversarialDestinations.map((d) => d.id),
+      },
+      destinations: adversarialDestinations,
+      routes: adversarialRoutes,
+      supports: adversarialSupports,
+      relaxed: [],
+      queryMatched: true,
+      unmatchedTerms: [],
+      invalidDestinationIds: [],
+    };
+
+    const validated = aiPayloadValidator.validate(
+      {
+        itinerary: {
+          title: "Rencana Uji Prefiks Portal",
+          summary: "Ringkasan uji.",
+          days: adversarialDestinations.map((dest, idx) => ({
+            day: idx + 1,
+            title: `Hari ${idx + 1}`,
+            items: [
+              {
+                destinationId: dest.id,
+                destinationName: dest.name,
+                routeId: adversarialRoutes[idx]!.id,
+                supportIds: adversarialSupports
+                  .filter((s) => s.destinationId === dest.id)
+                  .map((s) => s.id),
+                activity: "Pendakian",
+              },
+            ],
+          })),
+        },
+        briefing: { grounded: [], general: [], warnings: [] },
+        checklist: ["KTP"],
+      },
+      adversarialContext,
+      "gemini",
+      "gemini-3.5-flash-lite",
+    );
+    expect(validated).not.toBeNull();
+
+    const finalPayload = itineraryService.applyPostReasoningChecks(
+      validated!,
+      adversarialContext,
+      adversarialContext.preference,
+    );
+
+    expect(finalPayload.briefing.grounded.length).toBeLessThanOrEqual(30);
+    for (const line of finalPayload.briefing.grounded) {
+      expect(line.length).toBeLessThanOrEqual(600);
+    }
+
+    const portalSpoofSummary = finalPayload.briefing.grounded.find((l) =>
+      l.startsWith("Portal resmi SIMAKSI Gunung Panjang ("),
+    );
+    const tautanSpoofSummary = finalPayload.briefing.grounded.find((l) =>
+      l.startsWith("Tautan SIMAKSI (belum diverifikasi) Bukit Panjang ("),
+    );
+    expect(portalSpoofSummary).toBeDefined();
+    expect(portalSpoofSummary!.length).toBeLessThanOrEqual(600);
+    expect(tautanSpoofSummary).toBeDefined();
+    expect(tautanSpoofSummary!.length).toBeLessThanOrEqual(600);
+
+    expect(
+      finalPayload.briefing.grounded.some((l) => l.includes(genuineUrl500)),
+    ).toBe(true);
+    for (const dest of adversarialDestinations) {
+      if (dest.simaksi?.url) {
+        expect(
+          finalPayload.briefing.grounded.some((l) =>
+            l.includes(dest.simaksi!.url!),
+          ),
+        ).toBe(true);
+      }
+    }
+
+    const parsed = createPlanSchema.safeParse({
+      title: finalPayload.itinerary.title,
+      startDate: "2026-07-04",
+      endDate: "2026-07-10",
+      peopleCount: 2,
+      totalBudget: 300000,
+      originProvince: "Jawa Timur",
+      note: "",
+      summary: finalPayload.itinerary.summary,
+      engine: "gemini",
+      destinationIds: adversarialDestinations.map((d) => d.id),
+      briefing: finalPayload.briefing,
+      days: finalPayload.itinerary.days,
+      sources: finalPayload.sources,
+      checklist: finalPayload.checklistItems,
+      checklistReady: false,
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("menormalkan baris baru pada nama destinasi agar URL SIMAKSI 500-char tetap di Tier 0", () => {
+    const url500 = `https://booking.example.id/${"m".repeat(500 - "https://booking.example.id/".length)}`;
+    expect(url500.length).toBe(500);
+
+    const lines = buildSimaksiGroundedLines(
+      "Gunung Semeru\nJalur Ranu Pane\r\nTNBTS",
+      {
+        required: true,
+        url: url500,
+        provider: "BBTNBTS",
+        feeWeekday: 19000,
+        feeWeekend: 24000,
+        quotaInfo: "600/hari",
+        requirements: ["KTP"],
+        notes: null,
+        verifiedAt: "2026-01-10T00:00:00Z",
+      },
+    );
+
+    expect(lines.length).toBe(2);
+    for (const line of lines) {
+      expect(line).not.toMatch(/[\r\n]/);
+      expect(line.length).toBeLessThanOrEqual(600);
+    }
+    expect(lines[1]).toContain(url500);
+
+    const tier0Only = capGroundedLines(lines, { maxLines: 1 });
+    expect(tier0Only).toHaveLength(1);
+    expect(tier0Only[0]).toContain(url500);
+    expect(tier0Only[0]).toMatch(/^Portal resmi SIMAKSI /);
+
+    const summaryLine = "Izin/SIMAKSI Gunung Uji: wajib SIMAKSI.";
+    const rawMultilineUrl = `Portal resmi SIMAKSI Gunung\nPuncak: ${url500}`;
+    const directTier0 = capGroundedLines([summaryLine, rawMultilineUrl], {
+      maxLines: 1,
+    });
+    expect(directTier0).toHaveLength(1);
+    expect(directTier0[0]).toBe(
+      `Portal resmi SIMAKSI Gunung Puncak: ${url500}`,
+    );
   });
 });

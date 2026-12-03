@@ -68,7 +68,8 @@ ATURAN WAJIB:
 13. Kategori "biaya" untuk tiket/transport/penginapan/makan; kategori lain untuk perlengkapan, kesehatan, konservasi, dan administrasi.
 14. Jika preference.originProvince diisi dan berbeda dari provinsi destinasi, sertakan DUA item biaya: "Tiket pesawat antarprovinsi" dan "Tiket kapal laut antarprovinsi". Keduanya memakai "alternativeGroup": "transport-antarprovinsi"; hanya satu yang "selected": true (pilih pesawat jika budget cukup, kapal laut jika budget ketat). Jelaskan estimasi dan cek jadwal di "note". Jangan menambahkan keduanya tanpa group.
 15. Jika preference.preferLowCost bernilai true atau preference.budgetPerPerson diisi, prioritaskan destinasi dengan total biaya fasilitas lokal termurah di "context" (lihat data "supports" beserta "estimatedCostPerPerson"/"costSummary") dan jelaskan rincian biayanya secara transparan di summary maupun catatan aktivitas.
-16. Jika preference.destinationIds diisi (rencana perjalanan eksplisit), WAJIB isi seluruh preference.durationDays hari dengan fase perjalanan yang realistis dan terhubung ke data (hari kedatangan/akses/basecamp, hari jalur utama/eksplorasi, hari kepulangan — JANGAN buat hari kosong). Gunakan data accessPoint/accessDescription/accessTransport/supports/routes dari context, perhitungkan preference.peopleCount, kecocokan preference.startDate terhadap bestSeason, jarak antar destinasi, budgetPerPerson, dan preference.note, lalu jelaskan alasan penyusunan jadwal, rute, musim, jarak, dan biaya secara ringkas dan transparan di itinerary.summary dan briefing.`;
+16. Jika preference.destinationIds diisi (rencana perjalanan eksplisit), WAJIB isi seluruh preference.durationDays hari dengan fase perjalanan yang realistis dan terhubung ke data (hari kedatangan/akses/basecamp, hari jalur utama/eksplorasi, hari kepulangan — JANGAN buat hari kosong). Gunakan data accessPoint/accessDescription/accessTransport/supports/routes dari context, perhitungkan preference.peopleCount, kecocokan preference.startDate terhadap bestSeason, jarak antar destinasi, budgetPerPerson, dan preference.note, lalu jelaskan alasan penyusunan jadwal, rute, musim, jarak, dan biaya secara ringkas dan transparan di itinerary.summary dan briefing.
+17. Jika destinasi pada "context" memiliki data "simaksi" (required, provider, feeWeekday, feeWeekend, quotaInfo, requirements, url), WAJIB sertakan biaya tiket/SIMAKSI asli ke "checklistItems" (kategori "biaya") serta item pengurusan SIMAKSI (kategori "administrasi") beserta syarat dan pengelola di "briefing.grounded" atau "briefing.warnings" tanpa mengarang tarif atau tautan.`;
 
   private static readonly API_BASE = "https://generativelanguage.googleapis.com/v1beta";
   private static readonly FALLBACK_MODELS = [
@@ -80,6 +81,7 @@ ATURAN WAJIB:
   ] as const;
 
   private static readonly LEGACY_MODEL_RE = /^gemini-(?:1\.|2\.|3(?:\.[0-4]|-))/i;
+  private static readonly PRINTABLE_ASCII_NO_SPACE = /^[!-~]+$/;
 
   private modelCandidates(primaryModel: string): string[] {
     const cleaned = primaryModel.trim().replace(/^models\//i, "").trim();
@@ -103,7 +105,9 @@ ATURAN WAJIB:
     preference: AiPreferenceInput,
   ): Promise<AiItineraryPayload | null> {
     const config = await settingsService.getGeminiConfig();
-    if (!config.apiKey) return null;
+    if (!config.apiKey || !GeminiService.PRINTABLE_ASCII_NO_SPACE.test(config.apiKey)) {
+      return null;
+    }
 
     const appConfig = AppConfig.load();
     const controller = new AbortController();
@@ -177,6 +181,11 @@ ATURAN WAJIB:
     if (!config.apiKey) {
       throw new ValidationError("Simpan API key Gemini terlebih dahulu");
     }
+    if (!GeminiService.PRINTABLE_ASCII_NO_SPACE.test(config.apiKey)) {
+      throw new ValidationError(
+        "Konfigurasi API key Gemini tidak valid. Perbarui di Pengaturan Integrasi AI.",
+      );
+    }
 
     try {
       const response = await fetch(
@@ -238,6 +247,11 @@ ATURAN WAJIB:
     const config = await settingsService.getGeminiConfig();
     if (!config.apiKey) {
       throw new ValidationError("Simpan API key Gemini terlebih dahulu");
+    }
+    if (!GeminiService.PRINTABLE_ASCII_NO_SPACE.test(config.apiKey)) {
+      throw new ValidationError(
+        "Konfigurasi API key Gemini tidak valid. Perbarui di Pengaturan Integrasi AI.",
+      );
     }
 
     const appConfig = AppConfig.load();

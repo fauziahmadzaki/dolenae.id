@@ -15,6 +15,11 @@ import { destinationService } from "../DestinationService";
 import { geminiService } from "./GeminiService";
 import { itineraryService } from "./ItineraryService";
 import { aiRetrieval } from "./RetrievalService";
+import {
+  MAX_BRIEFING_LINES,
+  capBriefingLines,
+  capGroundedLines,
+} from "./SimaksiChecklistHelper";
 
 class AiService {
   private normalizeProvinceName(value?: string | null): string {
@@ -58,9 +63,33 @@ class AiService {
     return createHash("sha256")
       // Bump when the prompt/retrieval contract changes so older cached rows do
       // not bypass new grounding/notice rules.
-      .update("ai-v10:")
+      .update("ai-v12:")
       .update(JSON.stringify(input, Object.keys(input).sort()))
       .digest("hex");
+  }
+
+  private normalizeBriefing(result: AiItineraryPayload): AiItineraryPayload {
+    const supportLinePrefixes = (result.sources ?? [])
+      .filter((s) => s.type === "support")
+      .map((s) => `${s.label} (`);
+    return {
+      ...result,
+      briefing: {
+        ...result.briefing,
+        grounded: capGroundedLines(result.briefing?.grounded ?? [], {
+          maxLines: MAX_BRIEFING_LINES,
+          supportLinePrefixes,
+        }),
+        general: capBriefingLines(
+          result.briefing?.general ?? [],
+          MAX_BRIEFING_LINES,
+        ),
+        warnings: capBriefingLines(
+          result.briefing?.warnings ?? [],
+          MAX_BRIEFING_LINES,
+        ),
+      },
+    };
   }
 
   /** Add a consistent "not found in catalog" notice to any engine result. */
@@ -96,7 +125,7 @@ class AiService {
       notice,
       briefing: {
         ...result.briefing,
-        warnings: [...new Set(warnings)],
+        warnings: capBriefingLines(warnings),
       },
     };
   }
@@ -109,6 +138,7 @@ class AiService {
     result: AiItineraryPayload,
     context?: AiContext,
   ): Promise<AiItineraryPayload> {
+    const normalized = this.normalizeBriefing(result);
     const BMKG_ENRICH_TIMEOUT_MS = 2000;
     const deadlineController = new AbortController();
     const timer = setTimeout(
@@ -146,7 +176,7 @@ class AiService {
       }
 
       if (targets.length === 0 || deadlineController.signal.aborted) {
-        return result;
+        return normalized;
       }
 
       const feed = await Promise.race([
@@ -165,22 +195,34 @@ class AiService {
           );
         }),
       ]);
-      if (!feed || feed.items.length === 0) return result;
+      if (!feed || feed.items.length === 0) return normalized;
 
       const liveLines = feed.items.map((item) =>
         item.body.endsWith("Sumber: BMKG")
           ? `${item.title}: ${item.body}`
           : `${item.title}: ${item.body} Sumber: BMKG`,
       );
+      const boundedLive = capBriefingLines(liveLines, MAX_BRIEFING_LINES);
+      const liveSet = new Set(boundedLive);
+      const existingWithoutLive = normalized.briefing.warnings.filter(
+        (w) => !liveSet.has(w),
+      );
+      const existingBudget = Math.max(
+        0,
+        MAX_BRIEFING_LINES - boundedLive.length,
+      );
       return {
-        ...result,
+        ...normalized,
         briefing: {
-          ...result.briefing,
-          warnings: [...new Set([...result.briefing.warnings, ...liveLines])],
+          ...normalized.briefing,
+          warnings: [
+            ...existingWithoutLive.slice(0, existingBudget),
+            ...boundedLive,
+          ],
         },
       };
     } catch {
-      return result;
+      return normalized;
     } finally {
       clearTimeout(timer);
     }
@@ -295,10 +337,19 @@ class AiService {
         Math.max(effectivePreference.durationDays ?? 2, 1),
         7,
       );
+      const scheduledIds = new Set(
+        result.itinerary.days
+          .flatMap((day) => day.items.map((item) => item.destinationId))
+          .filter((id): id is string => Boolean(id)),
+      );
+      const scheduledDestinations =
+        scheduledIds.size > 0
+          ? context.destinations.filter((dest) => scheduledIds.has(dest.id))
+          : context.destinations;
       const fallback = itineraryService.buildChecklist(
         context,
         effectivePreference,
-        context.destinations,
+        scheduledDestinations,
         requestedDays,
       );
       const additions =

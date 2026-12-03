@@ -1640,6 +1640,7 @@ class AiRetrievalService {
           elevationMeters: entry.destination.elevationMeters,
           bestSeason: entry.destination.bestSeason,
           guideRequired: entry.destination.guideRequired,
+          simaksi: entry.destination.simaksi,
           description: entry.destination.description,
           categories: [
             ...entry.destination.terrain,
