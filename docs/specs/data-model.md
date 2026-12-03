@@ -100,7 +100,8 @@ archived`.
 - `description` (text, nullable)
 - `contact` (text, not null) — kontak utama (telepon/WhatsApp)
 - `contact_email` (varchar(255), nullable)
-- `website` (text, nullable)
+- `website` (text, nullable) — wajib URL `https://` publik yang valid
+- `google_place_id` (varchar(255), nullable) — ID tempat Google Places untuk derivasi runtime `googleMapsUrl` (`https://www.google.com/maps/place/?q=place_id:...`); payload Places API (ulasan, rating, jam buka, alamat, URI) **tidak** disimpan ke DB sesuai Google Maps Platform ToS Section 3.2.3
 - `banner_url` (text, nullable)
 - `status` (`facility_status`, not null, default `draft`)
 - `created_at`, `updated_at` (timestamptz, not null)
@@ -136,6 +137,7 @@ archived`.
   fasilitas `published` pada destinasi `published`.
 - `GET /api/facilities/:id` — detail + produk (draft/pending hanya owner/admin).
 - `GET /api/facilities/mine` — fasilitas milik merchant (admin: semua).
+- `POST /api/facilities/places/search` — pencarian sementara Google Places API (New) untuk menautkan `googlePlaceId` pada form merchant/admin (rate limit `20 req/menit`; memilih hasil hanya menautkan `google_place_id` tanpa menyalin atau menyimpan nama, koordinat, situs web, atau atribut Places API lainnya ke database).
 - `POST /api/facilities` — daftar fasilitas (merchant/admin).
 - `PATCH|DELETE /api/facilities/:id` — ubah/hapus (owner/admin).
 - `POST /api/facilities/:id/products`, `PATCH|DELETE /api/facilities/:id/products/:productId`.

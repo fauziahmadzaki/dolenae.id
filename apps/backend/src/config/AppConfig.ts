@@ -298,6 +298,14 @@ export class AppConfig {
     return this.env.GEMINI_API_KEY;
   }
 
+  get googlePlacesApiKey(): string {
+    return this.env.GOOGLE_PLACES_API_KEY ?? "";
+  }
+
+  get placesTimeoutMs(): number {
+    return this.env.PLACES_TIMEOUT_MS;
+  }
+
   get aiModel(): string {
     return this.env.AI_MODEL;
   }

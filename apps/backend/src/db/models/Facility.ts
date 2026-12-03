@@ -33,6 +33,7 @@ export const facilities = pgTable(
     contact: text("contact").notNull(),
     contactEmail: varchar("contact_email", { length: 255 }),
     website: text("website"),
+    googlePlaceId: varchar("google_place_id", { length: 255 }),
     bannerUrl: text("banner_url"),
     status: facilityStatusEnum("status").notNull().default("draft"),
     createdAt: timestamp("created_at", { withTimezone: true })

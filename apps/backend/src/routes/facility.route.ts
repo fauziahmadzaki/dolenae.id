@@ -9,6 +9,7 @@ import {
   facilityListQuerySchema,
   facilityProductParamsSchema,
   productListQuerySchema,
+  searchFacilityPlacesSchema,
   updateFacilityProductSchema,
   updateFacilitySchema,
 } from "../schemas/facility.schema";
@@ -36,6 +37,14 @@ facilityRouter.get(
   authOptional,
   validate({ params: facilityIdParamsSchema, query: facilityListQuerySchema }),
   facilityController.listByDestination,
+);
+
+facilityRouter.post(
+  "/facilities/places/search",
+  ...merchantOrAdmin,
+  facilityController.enforcePlacesSearchRateLimitMiddleware,
+  validate({ body: searchFacilityPlacesSchema }),
+  facilityController.searchPlaces,
 );
 
 facilityRouter.get(

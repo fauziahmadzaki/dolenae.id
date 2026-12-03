@@ -134,6 +134,13 @@
       "when": 1796097904195,
       "tag": "0018_destination_simaksi",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796287530897,
+      "tag": "0019_facility_google_places",
+      "breakpoints": true
     }
   ]
 }

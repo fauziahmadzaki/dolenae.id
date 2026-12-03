@@ -32,6 +32,11 @@ export const envSchema = z.object({
     .transform((value) => value.toLowerCase() !== "false"),
   MAX_UPLOAD_MB: z.coerce.number().int().positive().default(4),
   GEMINI_API_KEY: z.string().default(""),
+  GOOGLE_PLACES_API_KEY: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.string().trim().min(1).optional(),
+  ),
+  PLACES_TIMEOUT_MS: z.coerce.number().int().positive().default(8000),
   AI_MODEL: z.string().default("gemini-3.5-flash-lite"),
   AI_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
   AI_DAILY_LIMIT: z.coerce.number().int().positive().default(10),

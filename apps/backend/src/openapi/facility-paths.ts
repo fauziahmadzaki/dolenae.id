@@ -60,6 +60,8 @@ export const facilitySchemas = {
       contact: { type: "string" },
       contactEmail: { type: ["string", "null"] },
       website: { type: ["string", "null"] },
+      googlePlaceId: { type: ["string", "null"] },
+      googleMapsUrl: { type: ["string", "null"], format: "uri" },
       bannerUrl: { type: ["string", "null"] },
       status: { type: "string", enum: ["draft", "pending", "published", "rejected", "archived"] },
       createdAt: { type: "string", format: "date-time" },
@@ -109,6 +111,33 @@ export const facilitySchemas = {
       data: { $ref: "#/components/schemas/FacilityProduct" },
     },
   },
+  FacilityPlaceSearchItem: {
+    type: "object",
+    required: ["placeId", "name"],
+    properties: {
+      placeId: { type: "string" },
+      name: { type: "string" },
+      formattedAddress: { type: ["string", "null"] },
+      primaryType: { type: ["string", "null"] },
+    },
+  },
+  FacilityPlaceSearchResponse: {
+    type: "object",
+    required: ["success", "data"],
+    properties: {
+      success: { type: "boolean", enum: [true] },
+      data: {
+        type: "object",
+        required: ["items"],
+        properties: {
+          items: {
+            type: "array",
+            items: { $ref: "#/components/schemas/FacilityPlaceSearchItem" },
+          },
+        },
+      },
+    },
+  },
 };
 
 const facilityParams = {
@@ -132,6 +161,7 @@ const facilityBody = {
     contact: { type: "string" },
     contactEmail: { type: ["string", "null"] },
     website: { type: ["string", "null"], format: "uri" },
+    googlePlaceId: { type: ["string", "null"], pattern: "^[A-Za-z0-9_-]{10,255}$" },
     bannerUrl: { type: ["string", "null"], format: "uri" },
     status: { type: "string", enum: ["draft", "pending", "published", "rejected", "archived"] },
   },
@@ -192,6 +222,40 @@ export const facilityPaths = {
         "401": { description: "Missing token", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
         "403": { description: "Not a merchant/admin", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
         "422": { description: "Validation error", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
+      },
+    },
+  },
+  "/api/facilities/places/search": {
+    post: {
+      tags: ["Facilities"],
+      summary: "Search Google Places (New) for facility linking (merchant or admin)",
+      description: "Transient server-side proxy to Google Places Text Search (New). Results are transient display-only candidates; only placeId is persisted to the database.",
+      security: [{ bearerAuth: [] }],
+      requestBody: {
+        required: true,
+        content: {
+          "application/json": {
+            schema: {
+              type: "object",
+              required: ["query"],
+              properties: {
+                query: { type: "string", minLength: 2, maxLength: 120 },
+                destinationId: { type: "string", format: "uuid" },
+              },
+            },
+          },
+        },
+      },
+      responses: {
+        "200": { description: "Transient Google Places candidates", content: { "application/json": { schema: { $ref: "#/components/schemas/FacilityPlaceSearchResponse" } } } },
+        "401": { description: "Missing token", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
+        "403": { description: "Not a merchant/admin", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
+        "404": { description: "Destination not found or unpublished", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
+        "422": { description: "Validation error", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
+        "429": { description: "Rate limited", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
+        "502": { description: "Upstream Google Places error", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
+        "503": { description: "Google Places API key not configured", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
+        "504": { description: "Google Places request timed out", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiError" } } } },
       },
     },
   },

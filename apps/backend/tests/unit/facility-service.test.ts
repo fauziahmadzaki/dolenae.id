@@ -184,4 +184,33 @@ describe("FacilityService ownership & visibility", () => {
       facilityService.getById(facilityId, merchant),
     ).resolves.toBeDefined();
   });
+
+  it("returns 404 to merchants creating or relinking onto a draft destination before checking coordinates", async () => {
+    vi.mocked(destinationRepository.findById).mockResolvedValue({
+      ...destination,
+      status: "draft",
+      latitude: null,
+      longitude: null,
+    } as never);
+    vi.mocked(facilityRepository.findById).mockResolvedValue(facilityRow);
+
+    await expect(
+      facilityService.create(merchant, body()),
+    ).rejects.toMatchObject({ statusCode: 404 });
+
+    await expect(
+      facilityService.update(facilityId, merchant, { destinationId }),
+    ).rejects.toMatchObject({ statusCode: 404 });
+
+    vi.mocked(destinationRepository.findById).mockResolvedValue({
+      ...destination,
+      status: "draft",
+    } as never);
+    await expect(
+      facilityService.create(admin, body()),
+    ).resolves.toBeDefined();
+    await expect(
+      facilityService.update(facilityId, admin, { destinationId }),
+    ).resolves.toBeDefined();
+  });
 });

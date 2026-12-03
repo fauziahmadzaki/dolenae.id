@@ -8,13 +8,62 @@ import type {
   FacilityListQuery,
   FacilityProductParams,
   ProductListQuery,
+  SearchFacilityPlacesBody,
   UpdateFacilityBody,
   UpdateFacilityProductBody,
 } from "../types/facility";
-import { UnauthorizedError } from "../utils/errors";
+import { AppError, UnauthorizedError } from "../utils/errors";
 import { ok } from "../utils/response";
 
 class FacilityController {
+  private static readonly PLACES_SEARCH_LIMIT_PER_MINUTE = 20;
+  // Per-instance in-memory rate limit buckets; move to shared store if scaled across instances.
+  private static readonly MAX_PLACES_SEARCH_BUCKETS = 1000;
+  private static readonly placesSearchCalls = new Map<string, number[]>();
+
+  private enforcePlacesSearchRateLimit(actorKey: string): void {
+    const store = FacilityController.placesSearchCalls;
+    const now = Date.now();
+    if (store.size >= FacilityController.MAX_PLACES_SEARCH_BUCKETS) {
+      for (const [key, timestamps] of store.entries()) {
+        const active = timestamps.filter((ts) => now - ts < 60_000);
+        if (active.length === 0) store.delete(key);
+        else store.set(key, active);
+      }
+      while (
+        store.size >= FacilityController.MAX_PLACES_SEARCH_BUCKETS &&
+        !store.has(actorKey)
+      ) {
+        const oldestKey = store.keys().next().value;
+        if (oldestKey === undefined) break;
+        store.delete(oldestKey);
+      }
+    }
+
+    const recent = (store.get(actorKey) ?? []).filter(
+      (timestamp) => now - timestamp < 60_000,
+    );
+    if (recent.length >= FacilityController.PLACES_SEARCH_LIMIT_PER_MINUTE) {
+      throw new AppError(
+        429,
+        "PLACES_SEARCH_RATE_LIMITED",
+        "Terlalu banyak pencarian tempat. Coba lagi sebentar.",
+      );
+    }
+    recent.push(now);
+    store.delete(actorKey);
+    store.set(actorKey, recent);
+  }
+
+  enforcePlacesSearchRateLimitMiddleware: RequestHandler = (req, _res, next) => {
+    try {
+      const actorKey = req.user?.id ?? req.ip ?? "anonymous";
+      this.enforcePlacesSearchRateLimit(actorKey);
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
   private actor(req: Express.Request): FacilityActor {
     if (!req.user) throw new UnauthorizedError();
     return { id: req.user.id, role: req.user.role };
@@ -64,6 +113,17 @@ class FacilityController {
       const { id } = getValidated<FacilityIdParams>(req, "params");
       const facility = await facilityService.getById(id, this.optionalActor(req));
       ok(res, facility);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /** POST /api/facilities/places/search */
+  searchPlaces: RequestHandler = async (req, res, next) => {
+    try {
+      const body = getValidated<SearchFacilityPlacesBody>(req, "body");
+      const result = await facilityService.searchPlaces(this.actor(req), body);
+      ok(res, result);
     } catch (error) {
       next(error);
     }
