@@ -21,9 +21,12 @@ import type {
   PublicFacilityDetail,
   PublicFacilityProduct,
   PublicMerchantProduct,
+  SearchFacilityPlacesBody,
+  FacilityPlaceSearchItem,
   UpdateFacilityBody,
   UpdateFacilityProductBody,
 } from "../types/facility";
+import { googlePlacesService } from "./GooglePlacesService";
 import {
   BadRequestError,
   ForbiddenError,
@@ -32,6 +35,7 @@ import {
 } from "../utils/errors";
 import { haversineKm } from "../utils/geo";
 import { buildMeta, toPagination } from "../utils/pagination";
+import { buildGoogleMapsPlaceUrl } from "../utils/url";
 
 /** A facility may not be registered further than this from its destination. */
 export const MAX_FACILITY_DISTANCE_KM = 20;
@@ -69,6 +73,8 @@ class FacilityService {
       contact: row.contact,
       contactEmail: row.contactEmail,
       website: row.website,
+      googlePlaceId: row.googlePlaceId ?? null,
+      googleMapsUrl: buildGoogleMapsPlaceUrl(row.googlePlaceId),
       bannerUrl: row.bannerUrl,
       status: row.status,
       createdAt: row.createdAt.toISOString(),
@@ -144,9 +150,28 @@ class FacilityService {
     return row;
   }
 
-  private async destinationFor(destinationId: string): Promise<DestinationRow> {
+  private async resolveVisibleDestination(
+    destinationId: string,
+    actor: FacilityActor,
+  ): Promise<DestinationRow> {
     const destination = await destinationRepository.findById(destinationId);
-    if (!destination) throw new NotFoundError("Destinasi tidak ditemukan");
+    if (
+      !destination ||
+      (actor.role !== "admin" && destination.status !== "published")
+    ) {
+      throw new NotFoundError("Destinasi tidak ditemukan");
+    }
+    return destination;
+  }
+
+  private async destinationFor(
+    destinationId: string,
+    actor: FacilityActor,
+  ): Promise<DestinationRow> {
+    const destination = await this.resolveVisibleDestination(
+      destinationId,
+      actor,
+    );
     if (destination.latitude == null || destination.longitude == null) {
       throw new ValidationError(
         "Destinasi belum memiliki koordinat; lengkapi lokasi destinasi terlebih dahulu",
@@ -286,12 +311,7 @@ class FacilityService {
     actor: FacilityActor,
     input: CreateFacilityBody,
   ): Promise<PublicFacility> {
-    const destination = await this.destinationFor(input.destinationId);
-    if (actor.role !== "admin" && destination.status !== "published") {
-      throw new ValidationError(
-        "Fasilitas hanya bisa didaftarkan pada destinasi yang sudah published",
-      );
-    }
+    const destination = await this.destinationFor(input.destinationId, actor);
     this.assertWithinGeofence(destination, input.latitude, input.longitude);
     this.assertPriceRange(input.priceMin, input.priceMax);
 
@@ -317,6 +337,7 @@ class FacilityService {
       contact: input.contact,
       contactEmail: input.contactEmail ?? null,
       website: input.website ?? null,
+      googlePlaceId: input.googlePlaceId ?? null,
       bannerUrl: input.bannerUrl ?? null,
       status,
     });
@@ -342,6 +363,7 @@ class FacilityService {
 
     const destination = await this.destinationFor(
       input.destinationId ?? row.destinationId,
+      actor,
     );
     const latitude = input.latitude ?? Number(row.latitude);
     const longitude = input.longitude ?? Number(row.longitude);
@@ -372,6 +394,7 @@ class FacilityService {
       contact: input.contact,
       contactEmail: input.contactEmail,
       website: input.website,
+      googlePlaceId: input.googlePlaceId,
       bannerUrl: input.bannerUrl,
       status,
     };
@@ -384,6 +407,31 @@ class FacilityService {
     const updated = await facilityRepository.update(id, patch);
     if (!updated) throw new NotFoundError("Fasilitas tidak ditemukan");
     return this.toPublic(updated);
+  }
+
+  async searchPlaces(
+    actor: FacilityActor,
+    input: SearchFacilityPlacesBody,
+  ): Promise<{ items: FacilityPlaceSearchItem[] }> {
+    let locationBias: { latitude: number; longitude: number } | undefined;
+    if (input.destinationId) {
+      const destination = await this.resolveVisibleDestination(
+        input.destinationId,
+        actor,
+      );
+      if (destination.latitude != null && destination.longitude != null) {
+        const latitude = Number(destination.latitude);
+        const longitude = Number(destination.longitude);
+        if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+          locationBias = { latitude, longitude };
+        }
+      }
+    }
+
+    return googlePlacesService.searchText({
+      textQuery: input.query,
+      locationBias,
+    });
   }
 
   async remove(id: string, actor: FacilityActor): Promise<{ id: string; deleted: true }> {

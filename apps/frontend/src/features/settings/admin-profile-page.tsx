@@ -8,26 +8,55 @@ import { Input } from "~/components/ui/input";
 import { useToast } from "~/components/ui/toaster";
 import { UserAvatar } from "~/features/admin/components/user-avatar";
 import { updateMe } from "~/features/auth/api/profile";
+import { PERSISTENT_LOGOUT_WARNING } from "~/features/auth/hooks/auth-store";
 import { useAuth } from "~/features/auth/hooks/use-auth";
+import { runUnauthorizedSessionCleanup } from "~/features/auth/utils/login-flow";
+import { extractUnauthorizedToken } from "~/features/auth/utils/session-query";
 import { ApiError } from "~/lib/api/types";
 
 export function AdminProfilePage() {
-  const { user, token, updateUser, logout } = useAuth();
+  const { user, token, updateUser, invalidateSession } = useAuth();
   const { toast } = useToast();
   const router = useRouter();
   const save = useMutation({
-    mutationFn: (payload: { name: string; phone: string | null }) => {
-      if (!token) throw new Error("Sesi berakhir. Silakan masuk kembali.");
-      return updateMe(payload, token);
+    mutationFn: (payload: {
+      name: string;
+      phone: string | null;
+      requestToken: string;
+    }) => {
+      if (!payload.requestToken) {
+        throw new Error("Sesi berakhir. Silakan masuk kembali.");
+      }
+      return updateMe(
+        { name: payload.name, phone: payload.phone },
+        payload.requestToken,
+      );
     },
-    onSuccess: (profile) => {
-      updateUser(profile);
-      toast({ title: "Profil admin disimpan", variant: "success" });
+    onSuccess: async (profile, variables) => {
+      if (!variables.requestToken) return;
+      const applied = await updateUser(profile, {
+        expectedToken: variables.requestToken,
+      });
+      if (applied) {
+        toast({ title: "Profil admin disimpan", variant: "success" });
+      }
     },
-    onError: (error) => {
-      if (error instanceof ApiError && error.status === 401) {
-        logout();
-        router.replace("/auth/login");
+    onError: async (error, variables) => {
+      const failedToken = extractUnauthorizedToken(
+        error,
+        variables.requestToken,
+      );
+      if (failedToken) {
+        await runUnauthorizedSessionCleanup({
+          failedToken,
+          invalidateSession,
+          onPersistentCleanupFailure: () => {
+            toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+          },
+          onInvalidated: () => {
+            router.replace("/auth/login");
+          },
+        });
       }
       toast({
         title: error instanceof Error ? error.message : "Profil gagal disimpan",
@@ -67,9 +96,18 @@ export function AdminProfilePage() {
           toast({ title: "Nama minimal 2 karakter", variant: "danger" });
           return;
         }
+        const requestToken = token?.trim();
+        if (!requestToken) {
+          toast({
+            title: "Sesi berakhir. Silakan masuk kembali.",
+            variant: "danger",
+          });
+          return;
+        }
         save.mutate({
           name,
           phone: String(fields.get("phone") ?? "").trim() || null,
+          requestToken,
         });
       }}
     >

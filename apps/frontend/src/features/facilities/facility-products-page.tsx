@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Loader2, Package, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { useToast } from "~/components/ui/toaster";
+import { PERSISTENT_LOGOUT_WARNING } from "~/features/auth/hooks/auth-store";
 import { useAuth } from "~/features/auth/hooks/use-auth";
+import { runUnauthorizedSessionCleanup } from "~/features/auth/utils/login-flow";
 import { ProductFormDialog } from "./components/product-form-dialog";
 import {
   useFacilityDetail,
@@ -32,9 +34,17 @@ export function FacilityProductsPage({ facilityId }: { facilityId: string }) {
   const mutation = useProductMutation({
     token: auth.token ?? undefined,
     onSaved: (message) => toast({ title: message, variant: "success" }),
-    onUnauthorized: () => {
-      auth.logout();
-      router.replace("/auth/login");
+    onUnauthorized: async (failedToken) => {
+      await runUnauthorizedSessionCleanup({
+        failedToken,
+        invalidateSession: auth.invalidateSession,
+        onPersistentCleanupFailure: () => {
+          toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+        },
+        onInvalidated: () => {
+          router.replace("/auth/login");
+        },
+      });
     },
     onError: (error) =>
       toast({
@@ -189,9 +199,17 @@ export function FacilityProductsPage({ facilityId }: { facilityId: string }) {
           facilityId={facilityId}
           onClose={() => setForm(null)}
           onSaved={(message) => toast({ title: message, variant: "success" })}
-          onUnauthorized={() => {
-            auth.logout();
-            router.replace("/auth/login");
+          onUnauthorized={async (failedToken) => {
+            await runUnauthorizedSessionCleanup({
+              failedToken,
+              invalidateSession: auth.invalidateSession,
+              onPersistentCleanupFailure: () => {
+                toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+              },
+              onInvalidated: () => {
+                router.replace("/auth/login");
+              },
+            });
           }}
         />
       )}

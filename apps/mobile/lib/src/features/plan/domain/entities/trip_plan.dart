@@ -38,6 +38,8 @@ class PlanItem {
   const PlanItem({
     this.destinationId,
     required this.destinationName,
+    this.routeId,
+    this.supportIds = const [],
     this.activity = 'Eksplor destinasi',
     this.startTime,
     this.costEstimate,
@@ -46,6 +48,8 @@ class PlanItem {
 
   final String? destinationId;
   final String destinationName;
+  final String? routeId;
+  final List<String> supportIds;
   final String activity;
   final String? startTime;
   final String? costEstimate;
@@ -85,6 +89,7 @@ class PlanDay {
 class TripPlan {
   const TripPlan({
     required this.id,
+    this.clientId,
     required this.title,
     required this.startDate,
     required this.endDate,
@@ -95,6 +100,8 @@ class TripPlan {
     this.days = const [],
     this.sources = const [],
     this.checklist = const [],
+    this.checklistReady = false,
+    this.destinationIds = const [],
     this.originProvince = '',
     this.notice,
     this.aiWarning,
@@ -104,6 +111,7 @@ class TripPlan {
   });
 
   final String id;
+  final String? clientId;
   final String title;
   final DateTime startDate;
   final DateTime endDate;
@@ -114,6 +122,8 @@ class TripPlan {
   final List<PlanDay> days;
   final List<PlanSource> sources;
   final List<ChecklistItem> checklist;
+  final bool checklistReady;
+  final List<String> destinationIds;
 
   /// Provinsi asal user untuk estimasi transport antarprovinsi.
   final String originProvince;
@@ -127,21 +137,67 @@ class TripPlan {
   final String note;
   final DateTime? createdAt;
 
-  int get durationDays => endDate.difference(startDate).inDays + 1;
+  int get durationDays {
+    final start = DateTime.utc(startDate.year, startDate.month, startDate.day);
+    final end = DateTime.utc(endDate.year, endDate.month, endDate.day);
+    final days = end.difference(start).inDays + 1;
+    return days < 1 ? 1 : days;
+  }
 
   int get destinationCount {
-    final keys = <String>{};
+    final keys = <String>{
+      for (final id in destinationIds)
+        if (id.trim().isNotEmpty) id.trim(),
+    };
     for (final day in days) {
       for (final item in day.items) {
-        final id = item.destinationId;
+        final id = item.destinationId?.trim();
         keys.add(id == null || id.isEmpty ? item.destinationName : id);
       }
     }
     return keys.length;
   }
 
+  List<String> get destinationNames {
+    final seen = <String>{};
+    final names = <String>[];
+    void addName(String raw) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) return;
+      final key = trimmed.toLowerCase();
+      if (seen.add(key)) {
+        names.add(trimmed);
+      }
+    }
+
+    for (final day in days) {
+      for (final item in day.items) {
+        addName(item.destinationName);
+      }
+    }
+    for (final source in sources) {
+      if (source.type == 'destination') {
+        addName(source.label);
+      }
+    }
+    return List.unmodifiable(names);
+  }
+
   int get budgetPerPerson =>
       peopleCount > 0 ? totalBudget ~/ peopleCount : totalBudget;
+
+  int get estimatedChecklistCostPerPerson {
+    var total = 0;
+    for (final item in checklist) {
+      if (!item.isOwned && (item.estimatedCost ?? 0) > 0) {
+        total += item.estimatedCost!;
+      }
+    }
+    return total;
+  }
+
+  int get estimatedChecklistCostTotal =>
+      estimatedChecklistCostPerPerson * (peopleCount > 0 ? peopleCount : 1);
 
   bool get hasAiSummary => summary.trim().isNotEmpty;
 
@@ -153,7 +209,8 @@ class TripPlan {
   double get checklistProgress =>
       checklistCount > 0 ? completedChecklistCount / checklistCount : 0;
 
-  bool get isDraft => days.every((day) => day.items.isEmpty);
+  bool get isDraft =>
+      days.every((day) => day.items.isEmpty) && destinationIds.isEmpty;
 
   PlanStatus get status {
     if (isDraft) return PlanStatus.draft;
@@ -194,6 +251,11 @@ class TripPlan {
     final startMonth = months[startDate.month - 1];
     final endMonth = months[endDate.month - 1];
 
+    if (startDate.year == endDate.year &&
+        startDate.month == endDate.month &&
+        startDate.day == endDate.day) {
+      return '${startDate.day} $startMonth ${startDate.year}';
+    }
     if (startDate.year == endDate.year && startDate.month == endDate.month) {
       return '${startDate.day}–${endDate.day} $startMonth ${startDate.year}';
     }
@@ -205,6 +267,8 @@ class TripPlan {
   }
 
   TripPlan copyWith({
+    String? id,
+    String? clientId,
     String? title,
     DateTime? startDate,
     DateTime? endDate,
@@ -215,6 +279,8 @@ class TripPlan {
     List<PlanDay>? days,
     List<PlanSource>? sources,
     List<ChecklistItem>? checklist,
+    bool? checklistReady,
+    List<String>? destinationIds,
     String? originProvince,
     String? notice,
     bool clearNotice = false,
@@ -224,7 +290,8 @@ class TripPlan {
     String? note,
   }) {
     return TripPlan(
-      id: id,
+      id: id ?? this.id,
+      clientId: clientId ?? this.clientId,
       title: title ?? this.title,
       startDate: startDate ?? this.startDate,
       endDate: endDate ?? this.endDate,
@@ -235,6 +302,8 @@ class TripPlan {
       days: days ?? this.days,
       sources: sources ?? this.sources,
       checklist: checklist ?? this.checklist,
+      checklistReady: checklistReady ?? this.checklistReady,
+      destinationIds: destinationIds ?? this.destinationIds,
       originProvince: originProvince ?? this.originProvince,
       notice: clearNotice ? null : (notice ?? this.notice),
       aiWarning: clearAiWarning ? null : (aiWarning ?? this.aiWarning),

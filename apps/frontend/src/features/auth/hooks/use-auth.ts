@@ -9,9 +9,19 @@ export interface UseAuth {
   user: AuthUser | null;
   isAuthenticated: boolean;
   hydrated: boolean;
-  login: (response: AuthTokenResponse, remember?: boolean) => void;
-  updateUser: (user: AuthUser) => void;
-  logout: () => void;
+  login: (
+    response: AuthTokenResponse,
+    remember?: boolean,
+    options?: { shouldCommit?: () => boolean },
+  ) => Promise<void>;
+  updateUser: (
+    user: AuthUser,
+    options?: { expectedToken?: string },
+  ) => Promise<boolean>;
+  invalidateSession: (
+    failedToken: string,
+  ) => Promise<{ invalidated: boolean; storageCleared: boolean }>;
+  logout: () => Promise<boolean>;
 }
 
 /**
@@ -25,10 +35,11 @@ export function useAuth(): UseAuth {
   const hydrate = useAuthStore((s) => s.hydrate);
   const setSession = useAuthStore((s) => s.setSession);
   const updateUser = useAuthStore((s) => s.updateUser);
+  const invalidateSession = useAuthStore((s) => s.invalidateSession);
   const clearSession = useAuthStore((s) => s.clearSession);
 
   useEffect(() => {
-    if (!useAuthStore.getState().hydrated) hydrate();
+    if (!useAuthStore.getState().hydrated) void hydrate();
   }, [hydrate]);
 
   return {
@@ -38,6 +49,7 @@ export function useAuth(): UseAuth {
     hydrated,
     login: setSession,
     updateUser,
+    invalidateSession,
     logout: clearSession,
   };
 }

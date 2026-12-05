@@ -116,18 +116,23 @@ class AuthService {
     return this.issueToken(row);
   }
 
-  /** Verify a Google ID token, then create or link the local user. */
+  /** Verify a Google ID token, then resolve or create the local Google user. */
   async googleLogin(input: GoogleInput): Promise<AuthTokenResponse> {
-    const googleClientId = AppConfig.load().googleClientId;
-    if (!googleClientId) {
+    const config = AppConfig.load();
+    const googleClientIds = config.googleClientIds?.length
+      ? config.googleClientIds
+      : config.googleClientId
+        ? [config.googleClientId]
+        : [];
+    if (googleClientIds.length === 0) {
       throw new InternalError("Google sign-in belum dikonfigurasi");
     }
 
     let payload;
     try {
-      const ticket = await new OAuth2Client(googleClientId).verifyIdToken({
+      const ticket = await new OAuth2Client().verifyIdToken({
         idToken: input.idToken,
-        audience: googleClientId,
+        audience: googleClientIds,
       });
       payload = ticket.getPayload();
     } catch {
@@ -137,35 +142,31 @@ class AuthService {
     if (!payload?.sub || !payload.email) {
       throw new UnauthorizedError("Akun Google tidak memiliki email");
     }
-
-    const email = payload.email.toLowerCase();
-    let row =
-      (await userRepository.findByGoogleId(payload.sub)) ??
-      (await userRepository.findByEmail(email));
-
-    if (row) {
-      // Link the Google account on first sign-in and verify the email.
-      if (!row.googleId || row.googleId !== payload.sub) {
-        row =
-          (await userRepository.update(row.id, {
-            googleId: payload.sub,
-            avatarUrl: row.avatarUrl ?? payload.picture ?? null,
-            emailVerifiedAt: row.emailVerifiedAt ?? new Date(),
-          })) ?? row;
-      }
-      await userRepository.touchLastLogin(row.id);
-    } else {
-      row = await userRepository.create({
-        name: payload.name ?? email.split("@")[0] ?? "Pengguna",
-        email,
-        provider: "google",
-        googleId: payload.sub,
-        avatarUrl: payload.picture ?? null,
-        emailVerifiedAt: new Date(),
-      });
+    if (payload.email_verified !== true) {
+      throw new UnauthorizedError("Email akun Google belum terverifikasi");
     }
 
-    return this.issueToken(row);
+    const email = payload.email.toLowerCase();
+    const resolution = await userRepository.findOrCreateGoogleUser({
+      googleId: payload.sub,
+      email,
+      name: payload.name ?? email.split("@")[0] ?? "Pengguna",
+      avatarUrl: payload.picture ?? null,
+    });
+
+    if (resolution.status === "missing") {
+      throw new UnauthorizedError("Akun tidak ditemukan atau telah dihapus");
+    }
+
+    if (resolution.status === "conflict") {
+      throw new ConflictError(
+        resolution.reason === "google_subject_mismatch"
+          ? "Email ini sudah terhubung ke akun Google lain"
+          : "Email sudah terdaftar dengan password lokal. Masuk dengan email dan password terlebih dahulu",
+      );
+    }
+
+    return this.issueToken(resolution.user);
   }
 
   /**

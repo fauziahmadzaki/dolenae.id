@@ -48,7 +48,8 @@ export function MerchantProfilePage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!auth.token) return;
+    const requestToken = auth.token;
+    if (!requestToken) return;
     if (name.trim().length < 2) {
       toast({
         title: "Nama tidak valid",
@@ -67,14 +68,18 @@ export function MerchantProfilePage() {
           city: city.trim() ? city.trim() : null,
           bio: bio.trim() ? bio.trim() : null,
         },
-        auth.token,
+        requestToken,
       );
-      auth.updateUser(updated);
-      toast({
-        title: "Profil diperbarui",
-        description: "Perubahan profil merchant Anda telah disimpan.",
-        variant: "success",
+      const applied = await auth.updateUser(updated, {
+        expectedToken: requestToken,
       });
+      if (applied) {
+        toast({
+          title: "Profil diperbarui",
+          description: "Perubahan profil merchant Anda telah disimpan.",
+          variant: "success",
+        });
+      }
     } catch (error) {
       toast({
         title: "Gagal menyimpan profil",

@@ -1,5 +1,6 @@
+import { OAuth2Client } from "google-auth-library";
 import request from "supertest";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** In-memory store shared with the mocked repositories. */
 const store = vi.hoisted(() => ({
@@ -23,7 +24,9 @@ vi.mock("../../src/repositories/UserRepository", () => ({
       [...store.users.values()].find((u) => u.email === email),
     ),
     findById: vi.fn(async (id: string) => store.users.get(id)),
-    findByGoogleId: vi.fn(async () => undefined),
+    findByGoogleId: vi.fn(async (googleId: string) =>
+      [...store.users.values()].find((u) => u.googleId === googleId),
+    ),
     create: vi.fn(async (data: Record<string, unknown>) => {
       const id = `user-${store.users.size + 1}`;
       const now = new Date();
@@ -48,7 +51,57 @@ vi.mock("../../src/repositories/UserRepository", () => ({
       store.users.set(id, row);
       return row;
     }),
-    touchLastLogin: vi.fn(async () => undefined),
+    touchLastLogin: vi.fn(async (id: string) => {
+      const row = store.users.get(id);
+      if (row) row.lastLoginAt = new Date();
+    }),
+    findOrCreateGoogleUser: vi.fn(
+      async (input: {
+        googleId: string;
+        email: string;
+        name: string;
+        avatarUrl: string | null;
+      }) => {
+        const byGoogleId = [...store.users.values()].find(
+          (u) => u.googleId === input.googleId,
+        );
+        if (byGoogleId) {
+          const now = new Date();
+          byGoogleId.lastLoginAt = now;
+          byGoogleId.updatedAt = now;
+          return { status: "ok", user: byGoogleId };
+        }
+        const byEmail = [...store.users.values()].find(
+          (u) => u.email === input.email,
+        );
+        if (byEmail) {
+          return {
+            status: "conflict",
+            reason: byEmail.googleId
+              ? "google_subject_mismatch"
+              : "local_account_exists",
+          };
+        }
+        const id = `user-${store.users.size + 1}`;
+        const now = new Date();
+        const row = {
+          id,
+          passwordHash: null,
+          role: "wisatawan",
+          provider: "google",
+          googleId: input.googleId,
+          avatarUrl: input.avatarUrl,
+          emailVerifiedAt: now,
+          lastLoginAt: now,
+          name: input.name,
+          email: input.email,
+          createdAt: now,
+          updatedAt: now,
+        };
+        store.users.set(id, row);
+        return { status: "ok", user: row };
+      },
+    ),
   },
 }));
 
@@ -116,12 +169,35 @@ vi.mock("../../src/services/EmailService", () => ({
   },
 }));
 
+import { AppConfig } from "../../src/config/AppConfig";
 import { createApp } from "../../src/app";
 import { emailService } from "../../src/services/EmailService";
 
 const { sendPasswordResetEmail, sendVerificationEmail } = emailService;
 
 const app = createApp();
+
+const initialGoogleClientId = process.env.GOOGLE_CLIENT_ID;
+const initialAuthGoogleId = process.env.AUTH_GOOGLE_ID;
+
+function resetConfigCache() {
+  (AppConfig as unknown as { cached: AppConfig | null }).cached = null;
+}
+
+afterEach(() => {
+  if (initialGoogleClientId === undefined) {
+    delete process.env.GOOGLE_CLIENT_ID;
+  } else {
+    process.env.GOOGLE_CLIENT_ID = initialGoogleClientId;
+  }
+  if (initialAuthGoogleId === undefined) {
+    delete process.env.AUTH_GOOGLE_ID;
+  } else {
+    process.env.AUTH_GOOGLE_ID = initialAuthGoogleId;
+  }
+  resetConfigCache();
+  vi.restoreAllMocks();
+});
 
 const credentials = {
   name: "Adi Achya",
@@ -280,5 +356,243 @@ describe("auth api", () => {
       .post("/api/auth/reset-password")
       .send({ token: "tidak-ada", password: "password-baru" });
     expect(res.status).toBe(400);
+  });
+
+  describe("POST /api/auth/google", () => {
+    it("accepts ID tokens for both GOOGLE_CLIENT_ID and AUTH_GOOGLE_ID, validates audience strictly, and updates lastLoginAt", async () => {
+      process.env.GOOGLE_CLIENT_ID = "client-a";
+      process.env.AUTH_GOOGLE_ID = "client-b, client-a";
+      resetConfigCache();
+
+      const tokenAudiences: Record<string, string> = {
+        "id-token-a": "client-a",
+        "id-token-b": "client-b",
+        "id-token-foreign": "client-foreign",
+      };
+
+      const verifySpy = vi
+        .spyOn(OAuth2Client.prototype, "verifyIdToken")
+        .mockImplementation((async (opts: { idToken: string; audience: string | string[] }) => {
+          const allowed = Array.isArray(opts.audience) ? opts.audience : [opts.audience];
+          const aud = tokenAudiences[opts.idToken];
+          if (!aud || !allowed.includes(aud)) {
+            throw new Error("Wrong recipient, payload audience != requiredAudience");
+          }
+          return {
+            getPayload: () => ({
+              sub: "google-sub-1",
+              email: "guser@dolenae.id",
+              email_verified: true,
+              name: "Google User",
+              picture: "https://example.com/avatar.png",
+            }),
+          };
+        }) as never);
+
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+        const first = await request(app)
+          .post("/api/auth/google")
+          .send({ idToken: "id-token-a" });
+        expect(first.status).toBe(200);
+        expect(first.body.data.token).toEqual(expect.any(String));
+        expect(first.body.data.user.email).toBe("guser@dolenae.id");
+        expect(verifySpy).toHaveBeenCalledWith({
+          idToken: "id-token-a",
+          audience: ["client-a", "client-b"],
+        });
+
+        const createdUser = [...store.users.values()].find(
+          (u) => u.email === "guser@dolenae.id",
+        );
+        expect(createdUser?.lastLoginAt).toBeInstanceOf(Date);
+        const firstLoginAt = (createdUser?.lastLoginAt as Date).getTime();
+
+        vi.setSystemTime(new Date("2026-01-01T00:01:00.000Z"));
+        const second = await request(app)
+          .post("/api/auth/google")
+          .send({ idToken: "id-token-b" });
+        expect(second.status).toBe(200);
+        expect((createdUser?.lastLoginAt as Date).getTime()).toBeGreaterThan(
+          firstLoginAt,
+        );
+
+        const foreign = await request(app)
+          .post("/api/auth/google")
+          .send({ idToken: "id-token-foreign" });
+        expect(foreign.status).toBe(401);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("rejects with 401 when verifyIdToken fails", async () => {
+      process.env.GOOGLE_CLIENT_ID = "client-a";
+      process.env.AUTH_GOOGLE_ID = "";
+      resetConfigCache();
+
+      vi.spyOn(OAuth2Client.prototype, "verifyIdToken").mockRejectedValue(
+        new Error("Wrong number of segments in token"),
+      );
+
+      const res = await request(app)
+        .post("/api/auth/google")
+        .send({ idToken: "bad-token" });
+      expect(res.status).toBe(401);
+      expect(res.body.error.code).toBe("UNAUTHORIZED");
+    });
+
+    it("rejects with 401 when email_verified is false or absent", async () => {
+      process.env.GOOGLE_CLIENT_ID = "client-a";
+      process.env.AUTH_GOOGLE_ID = "";
+      resetConfigCache();
+
+      vi.spyOn(OAuth2Client.prototype, "verifyIdToken").mockResolvedValueOnce({
+        getPayload: () => ({
+          sub: "google-sub-2",
+          email: "unverified@dolenae.id",
+          email_verified: false,
+          name: "Unverified",
+        }),
+      } as never);
+
+      const resFalse = await request(app)
+        .post("/api/auth/google")
+        .send({ idToken: "unverified-token" });
+      expect(resFalse.status).toBe(401);
+      expect(resFalse.body.error.code).toBe("UNAUTHORIZED");
+
+      vi.spyOn(OAuth2Client.prototype, "verifyIdToken").mockResolvedValueOnce({
+        getPayload: () => ({
+          sub: "google-sub-3",
+          email: "absent-claim@dolenae.id",
+          name: "Absent Claim",
+        }),
+      } as never);
+
+      const resAbsent = await request(app)
+        .post("/api/auth/google")
+        .send({ idToken: "absent-claim-token" });
+      expect(resAbsent.status).toBe(401);
+      expect(resAbsent.body.error.code).toBe("UNAUTHORIZED");
+    });
+
+    it("rejects with 409 on google_subject_mismatch and local_account_exists", async () => {
+      process.env.GOOGLE_CLIENT_ID = "client-a";
+      process.env.AUTH_GOOGLE_ID = "";
+      resetConfigCache();
+
+      // 1. Akun lokal dengan email sama -> local_account_exists (409)
+      await registerUser();
+      vi.spyOn(OAuth2Client.prototype, "verifyIdToken").mockResolvedValueOnce({
+        getPayload: () => ({
+          sub: "google-sub-local-conflict",
+          email: credentials.email,
+          email_verified: true,
+          name: "Adi",
+        }),
+      } as never);
+      const localConflict = await request(app)
+        .post("/api/auth/google")
+        .send({ idToken: "tok-local-conflict" });
+      expect(localConflict.status).toBe(409);
+      expect(localConflict.body.error.code).toBe("CONFLICT");
+
+      // 2. Akun Google sudah terikat sub-A, lalu sub-B memakai email sama -> google_subject_mismatch (409)
+      vi.spyOn(OAuth2Client.prototype, "verifyIdToken").mockResolvedValueOnce({
+        getPayload: () => ({
+          sub: "sub-A",
+          email: "bound@dolenae.id",
+          email_verified: true,
+          name: "Bound User",
+        }),
+      } as never);
+      const created = await request(app)
+        .post("/api/auth/google")
+        .send({ idToken: "tok-sub-a" });
+      expect(created.status).toBe(200);
+
+      vi.spyOn(OAuth2Client.prototype, "verifyIdToken").mockResolvedValueOnce({
+        getPayload: () => ({
+          sub: "sub-B",
+          email: "bound@dolenae.id",
+          email_verified: true,
+          name: "Bound User B",
+        }),
+      } as never);
+      const mismatch = await request(app)
+        .post("/api/auth/google")
+        .send({ idToken: "tok-sub-b" });
+      expect(mismatch.status).toBe(409);
+      expect(mismatch.body.error.code).toBe("CONFLICT");
+    });
+
+    it("creates only 1 user idempotently on concurrent Google logins", async () => {
+      process.env.GOOGLE_CLIENT_ID = "client-a";
+      process.env.AUTH_GOOGLE_ID = "";
+      resetConfigCache();
+
+      vi.spyOn(OAuth2Client.prototype, "verifyIdToken").mockResolvedValue({
+        getPayload: () => ({
+          sub: "concurrent-sub",
+          email: "parallel@dolenae.id",
+          email_verified: true,
+          name: "Parallel User",
+        }),
+      } as never);
+
+      const [r1, r2] = await Promise.all([
+        request(app).post("/api/auth/google").send({ idToken: "tok-p1" }),
+        request(app).post("/api/auth/google").send({ idToken: "tok-p2" }),
+      ]);
+      expect(r1.status).toBe(200);
+      expect(r2.status).toBe(200);
+      const matchingUsers = [...store.users.values()].filter(
+        (u) => u.email === "parallel@dolenae.id",
+      );
+      expect(matchingUsers).toHaveLength(1);
+    });
+
+    it("returns 401 without issuing JWT when findOrCreateGoogleUser returns missing", async () => {
+      process.env.GOOGLE_CLIENT_ID = "client-a";
+      process.env.AUTH_GOOGLE_ID = "";
+      resetConfigCache();
+
+      vi.spyOn(OAuth2Client.prototype, "verifyIdToken").mockResolvedValueOnce({
+        getPayload: () => ({
+          sub: "deleted-sub",
+          email: "deleted@dolenae.id",
+          email_verified: true,
+          name: "Deleted User",
+        }),
+      } as never);
+
+      const { userRepository } = await import(
+        "../../src/repositories/UserRepository"
+      );
+      vi.mocked(userRepository.findOrCreateGoogleUser).mockResolvedValueOnce({
+        status: "missing",
+      });
+
+      const res = await request(app)
+        .post("/api/auth/google")
+        .send({ idToken: "tok-missing" });
+      expect(res.status).toBe(401);
+      expect(res.body.error.code).toBe("UNAUTHORIZED");
+      expect(res.body.data).toBeUndefined();
+    });
+
+    it("returns 500 when both GOOGLE_CLIENT_ID and AUTH_GOOGLE_ID are empty", async () => {
+      process.env.GOOGLE_CLIENT_ID = "";
+      process.env.AUTH_GOOGLE_ID = "";
+      resetConfigCache();
+
+      const res = await request(app)
+        .post("/api/auth/google")
+        .send({ idToken: "any-token" });
+      expect(res.status).toBe(500);
+      expect(res.body.error.code).toBe("INTERNAL_ERROR");
+    });
   });
 });

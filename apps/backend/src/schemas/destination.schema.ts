@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { paginationSchema } from "../utils/pagination";
 import { SLUG_PATTERN } from "../utils/slug";
+import { isStrictPublicHttpsUrl } from "../utils/url";
 
 const textList = z
   .array(z.string().trim().min(1).max(120))
@@ -29,6 +30,30 @@ const accessSchema = z.object({
   distanceKm: z.number().min(0).max(100000).nullable().optional(),
 });
 
+const simaksiSchema = z.object({
+  required: z.boolean().optional(),
+  url: z
+    .string()
+    .trim()
+    .max(500)
+    .refine(
+      isStrictPublicHttpsUrl,
+      "Link SIMAKSI harus berupa URL https:// publik yang valid",
+    )
+    .nullable()
+    .optional(),
+  provider: z.string().trim().max(160).nullable().optional(),
+  feeWeekday: z.number().int().min(0).max(100_000_000).nullable().optional(),
+  feeWeekend: z.number().int().min(0).max(100_000_000).nullable().optional(),
+  quotaInfo: z.string().trim().max(240).nullable().optional(),
+  requirements: z
+    .array(z.string().trim().min(1).max(200))
+    .max(20, "Maksimal 20 syarat")
+    .optional(),
+  notes: z.string().trim().max(2000).nullable().optional(),
+  verifiedAt: z.string().datetime({ offset: true }).nullable().optional(),
+});
+
 export const destinationListQuerySchema = paginationSchema.extend({
   difficulty: z.enum(["ramah-pemula", "menengah", "sulit"]).optional(),
   status: z.enum(["draft", "published", "archived"]).optional(),
@@ -48,6 +73,7 @@ const destinationFields = {
   elevationMeters: z.number().int().min(-500).max(9000).nullable().optional(),
   images: z.array(z.string().trim().min(1).max(2000)).max(20).optional(),
   guideRequired: z.boolean().optional(),
+  simaksi: simaksiSchema.optional(),
   status: z.enum(["draft", "published", "archived"]).optional(),
   categoryIds: z.array(z.string().uuid("categoryIds harus UUID")).max(40).optional(),
 };

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Loader2, Plus } from "lucide-react";
 import { Button } from "~/components/ui/button";
@@ -13,13 +13,17 @@ import {
 } from "~/components/ui/dialog";
 import { useToast } from "~/components/ui/toaster";
 import { ApiError } from "~/lib/api/types";
+import { PERSISTENT_LOGOUT_WARNING } from "~/features/auth/hooks/auth-store";
 import { useAuth } from "~/features/auth/hooks/use-auth";
+import { runUnauthorizedSessionCleanup } from "~/features/auth/utils/login-flow";
+import { extractUnauthorizedToken } from "~/features/auth/utils/session-query";
 import { cn } from "~/lib/cn";
 import { DestinationFormStepper } from "./components/destination-form-stepper";
 import { InfoStep } from "./components/destination-form-steps/info-step";
 import { KlasifikasiStep } from "./components/destination-form-steps/klasifikasi-step";
 import { LokasiStep } from "./components/destination-form-steps/lokasi-step";
 import { MediaStep } from "./components/destination-form-steps/media-step";
+import { SimaksiStep } from "./components/destination-form-steps/simaksi-step";
 import type {
   FormErrors,
   StepProps,
@@ -30,8 +34,10 @@ import {
   useSaveDestination,
 } from "./hooks/use-destinations";
 import {
+  applySimaksiDraftToForm,
   destinationFormSchema,
   emptyDestinationForm,
+  resolveFirstInvalidStepField,
   toDestinationForm,
   toDestinationPayload,
   type DestinationForm as DestinationFormValues,
@@ -41,6 +47,7 @@ const STEPS = [
   { key: "info", label: "Info Dasar" },
   { key: "klasifikasi", label: "Klasifikasi" },
   { key: "lokasi", label: "Lokasi & Akses" },
+  { key: "simaksi", label: "SIMAKSI & Izin" },
   { key: "media", label: "Media & Publikasi" },
 ] as const;
 
@@ -68,6 +75,16 @@ const stepFields: Record<StepKey, (keyof DestinationFormValues)[]> = {
     "accessDuration",
     "accessDistanceKm",
   ],
+  simaksi: [
+    "simaksiRequired",
+    "simaksiUrl",
+    "simaksiProvider",
+    "simaksiFeeWeekday",
+    "simaksiFeeWeekend",
+    "simaksiQuotaInfo",
+    "simaksiRequirements",
+    "simaksiNotes",
+  ],
   media: ["images", "status"],
 };
 
@@ -91,6 +108,7 @@ export function DestinationForm({ destinationId }: { destinationId?: string }) {
   const [loaded, setLoaded] = useState(!editing);
   const [dirty, setDirty] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const pendingFocusId = useRef<string | null>(null);
 
   const enabled = auth.hydrated && !!auth.token && auth.user?.role === "admin";
 
@@ -123,19 +141,51 @@ export function DestinationForm({ destinationId }: { destinationId?: string }) {
     setLoaded(true);
   }, [detail.data, loaded]);
 
+  const invalidateSession = auth.invalidateSession;
+
   useEffect(() => {
     const error = mutation.error ?? detail.error;
-    if (error instanceof ApiError && error.status === 401) {
-      auth.logout();
-      router.replace("/auth/login");
-    }
-  }, [mutation.error, detail.error, auth, router]);
+    const failedToken = extractUnauthorizedToken(error);
+    if (!failedToken) return;
+    let cancelled = false;
+    void runUnauthorizedSessionCleanup({
+      failedToken,
+      invalidateSession,
+      isCancelled: () => cancelled,
+      onPersistentCleanupFailure: () => {
+        toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+      },
+      onInvalidated: () => {
+        router.replace("/auth/login");
+      },
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mutation.error, detail.error, invalidateSession, router, toast]);
+
+  const SIMAKSI_CONTENT_KEYS = new Set<keyof DestinationFormValues>([
+    "simaksiRequired",
+    "simaksiUrl",
+    "simaksiProvider",
+    "simaksiFeeWeekday",
+    "simaksiFeeWeekend",
+    "simaksiQuotaInfo",
+    "simaksiRequirements",
+    "simaksiNotes",
+  ]);
 
   const set = <K extends keyof DestinationFormValues>(
     key: K,
     value: DestinationFormValues[K],
   ) => {
-    setValues((prev) => ({ ...prev, [key]: value }));
+    setValues((prev) => ({
+      ...prev,
+      [key]: value,
+      ...(SIMAKSI_CONTENT_KEYS.has(key)
+        ? { simaksiVerified: false, simaksiVerifiedAt: "" }
+        : {}),
+    }));
     setErrors((prev) => ({ ...prev, [key]: undefined }));
     setDirty(true);
   };
@@ -151,19 +201,58 @@ export function DestinationForm({ destinationId }: { destinationId?: string }) {
     return () => window.removeEventListener("beforeunload", handler);
   }, [dirty]);
 
-  const issueFields = () => {
-    const parsed = destinationFormSchema.safeParse(values);
-    return parsed.success
-      ? new Set<keyof DestinationFormValues>()
-      : new Set(
-          parsed.error.issues.map(
-            (issue) => issue.path[0] as keyof DestinationFormValues,
-          ),
-        );
+  const FIELD_ELEMENT_IDS: Partial<Record<keyof DestinationFormValues, string>> = {
+    name: "name",
+    slug: "slug",
+    tagline: "tagline",
+    description: "description",
+    elevationMeters: "elevationMeters",
+    bestSeason: "bestSeason",
+    tags: "tags",
+    accessPoint: "accessPoint",
+    latitude: "latitude",
+    longitude: "longitude",
+    accessDescription: "accessDescription",
+    accessDuration: "accessDuration",
+    accessDistanceKm: "accessDistanceKm",
+    simaksiUrl: "simaksi-url",
+    simaksiProvider: "simaksi-provider",
+    simaksiFeeWeekday: "simaksi-fee-weekday",
+    simaksiFeeWeekend: "simaksi-fee-weekend",
+    simaksiQuotaInfo: "simaksi-quota",
+    simaksiRequirements: "simaksi-requirements",
+    simaksiNotes: "simaksi-notes",
+  };
+
+  useEffect(() => {
+    const id = pendingFocusId.current;
+    if (!id || typeof window === "undefined") return;
+    pendingFocusId.current = null;
+    window.requestAnimationFrame(() => {
+      document.getElementById(id)?.focus();
+    });
+  }, [step]);
+
+  const focusFieldByKey = (
+    firstKey: keyof DestinationFormValues,
+    targetStep: number,
+  ) => {
+    const elementId = FIELD_ELEMENT_IDS[firstKey];
+    if (!elementId || typeof window === "undefined") return;
+    if (targetStep !== step) {
+      pendingFocusId.current = elementId;
+      return;
+    }
+    window.requestAnimationFrame(() => {
+      document.getElementById(elementId)?.focus();
+    });
   };
 
   /** Validate the whole form, or only the fields of the current step. */
-  const validate = (keys?: (keyof DestinationFormValues)[]) => {
+  const validate = (
+    keys?: (keyof DestinationFormValues)[],
+    preferredStep?: number,
+  ) => {
     const parsed = destinationFormSchema.safeParse(values);
     if (parsed.success) {
       setErrors({});
@@ -176,6 +265,19 @@ export function DestinationForm({ destinationId }: { destinationId?: string }) {
     }
     if (Object.keys(nextErrors).length > 0) {
       setErrors((prev) => ({ ...prev, ...nextErrors }));
+      const resolved = resolveFirstInvalidStepField(
+        nextErrors,
+        STEPS,
+        stepFields,
+        preferredStep,
+      );
+      if (resolved) {
+        if (preferredStep === undefined) {
+          setStep(resolved.targetStep);
+          setNotice(resolved.firstMessage);
+        }
+        focusFieldByKey(resolved.firstKey, resolved.targetStep);
+      }
       return null;
     }
     // Errors exist, but only in other steps — let the user move on.
@@ -184,7 +286,7 @@ export function DestinationForm({ destinationId }: { destinationId?: string }) {
 
   const next = () => {
     const key = STEPS[step]!.key;
-    if (validate(stepFields[key])) {
+    if (validate(stepFields[key], step)) {
       setStep((current) => Math.min(current + 1, STEPS.length - 1));
     }
   };
@@ -192,11 +294,6 @@ export function DestinationForm({ destinationId }: { destinationId?: string }) {
   const submit = (status?: DestinationFormValues["status"]) => {
     const parsed = validate();
     if (!parsed) {
-      const invalid = issueFields();
-      const firstInvalid = STEPS.findIndex((entry) =>
-        stepFields[entry.key].some((field) => invalid.has(field)),
-      );
-      if (firstInvalid >= 0) setStep(firstInvalid);
       return;
     }
     setNotice("");
@@ -207,9 +304,11 @@ export function DestinationForm({ destinationId }: { destinationId?: string }) {
 
   const saveDraft = () => {
     if (values.name.trim().length < 2) {
-      setErrors((prev) => ({ ...prev, name: "Nama minimal 2 karakter" }));
-      setNotice("Isi nama destinasi sebelum menyimpan draf.");
+      const nameError: FormErrors = { name: "Nama minimal 2 karakter" };
+      setErrors((prev) => ({ ...prev, ...nameError }));
+      setNotice("Nama minimal 2 karakter");
       setStep(0);
+      focusFieldByKey("name", 0);
       return;
     }
     // Drafts only require a name; incomplete fields are completed later.
@@ -218,7 +317,27 @@ export function DestinationForm({ destinationId }: { destinationId?: string }) {
       status: "draft",
     });
     if (!parsed.success) {
-      setNotice("Periksa kembali angka dan slug sebelum menyimpan draf.");
+      const nextErrors: FormErrors = {};
+      for (const issue of parsed.error.issues) {
+        const key = issue.path[0] as keyof DestinationFormValues;
+        nextErrors[key] ??= issue.message;
+      }
+      setErrors((prev) => ({ ...prev, ...nextErrors }));
+      const resolved = resolveFirstInvalidStepField(
+        nextErrors,
+        STEPS,
+        stepFields,
+      );
+      if (resolved) {
+        setStep(resolved.targetStep);
+        setNotice(resolved.firstMessage);
+        focusFieldByKey(resolved.firstKey, resolved.targetStep);
+      } else {
+        setNotice(
+          parsed.error.issues[0]?.message ??
+            "Periksa kembali field yang bermasalah sebelum menyimpan draf.",
+        );
+      }
       return;
     }
     setNotice("");
@@ -296,6 +415,43 @@ export function DestinationForm({ destinationId }: { destinationId?: string }) {
         );
       case "lokasi":
         return <LokasiStep {...stepProps} />;
+      case "simaksi":
+        return (
+          <SimaksiStep
+            {...stepProps}
+            token={auth.token}
+            onApplyDraft={(draft) => {
+              setValues((prev) => applySimaksiDraftToForm(prev, draft));
+              setErrors((prev) => ({
+                ...prev,
+                simaksiUrl: undefined,
+                simaksiProvider: undefined,
+                simaksiFeeWeekday: undefined,
+                simaksiFeeWeekend: undefined,
+                simaksiQuotaInfo: undefined,
+                simaksiRequirements: undefined,
+                simaksiNotes: undefined,
+              }));
+              setDirty(true);
+              toast({
+                title: "Draf SIMAKSI diterapkan ke formulir. Periksa dan simpan perubahan.",
+                variant: "success",
+              });
+            }}
+            onUnauthorized={(failedToken) => {
+              void runUnauthorizedSessionCleanup({
+                failedToken,
+                invalidateSession,
+                onPersistentCleanupFailure: () => {
+                  toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+                },
+                onInvalidated: () => {
+                  router.replace("/auth/login");
+                },
+              });
+            }}
+          />
+        );
       case "media":
         return (
           <MediaStep

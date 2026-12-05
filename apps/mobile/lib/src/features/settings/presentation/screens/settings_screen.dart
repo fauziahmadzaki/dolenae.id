@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import 'package:dolenae_mobile/src/core/result/result.dart';
+import 'package:dolenae_mobile/src/features/app_update/domain/entities/app_version_info.dart';
+import 'package:dolenae_mobile/src/features/app_update/presentation/controllers/app_update_controller.dart';
+import 'package:dolenae_mobile/src/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:dolenae_mobile/src/features/auth/presentation/widgets/logout_confirmation.dart';
 import 'package:dolenae_mobile/src/features/settings/presentation/controllers/settings_controller.dart';
 import 'package:dolenae_mobile/src/app/theme/app_colors.dart';
@@ -10,6 +14,7 @@ import 'package:dolenae_mobile/src/app/theme/app_text_styles.dart';
 import 'package:dolenae_mobile/src/features/settings/domain/entities/app_settings.dart';
 import 'package:dolenae_mobile/src/shared/icons/app_icons.dart';
 import 'package:dolenae_mobile/src/shared/widgets/dn_switch.dart';
+import 'package:dolenae_mobile/src/shared/widgets/dn_toast.dart';
 import 'package:dolenae_mobile/src/features/settings/presentation/widgets/settings_widgets.dart';
 
 /// Layar Pengaturan (Node Figma: 81:877).
@@ -53,9 +58,31 @@ class SettingsScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _handleCheckUpdate(
+    BuildContext context,
+    AppUpdateController appUpdate,
+  ) async {
+    final result = await appUpdate.checkForUpdate(manual: true);
+    if (!context.mounted) return;
+    switch (result) {
+      case Success<AppUpdateInfo>(:final value):
+        if (!value.hasUpdate) {
+          showDnToast(
+            context,
+            'Aplikasi sudah versi terbaru (${value.installedVersion}).',
+            type: DnToastType.sukses,
+          );
+        }
+      case Failure<AppUpdateInfo>(:final failure):
+        showDnToast(context, failure.message, type: DnToastType.gagal);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = context.watch<SettingsController>();
+    final appUpdate = context.watch<AppUpdateController>();
+    final user = context.watch<AuthController?>()?.user;
     final settings = store.settings;
 
     return Scaffold(
@@ -80,7 +107,7 @@ class SettingsScreen extends StatelessWidget {
                 SettingsRowTile(
                   label: 'Akun',
                   icon: AppIcons.user,
-                  value: settings.accountName,
+                  value: user?.name ?? 'Belum masuk',
                   onTap: () =>
                       _open(context, onOpenAccount, '/settings/account'),
                 ),
@@ -110,6 +137,18 @@ class SettingsScreen extends StatelessWidget {
                   icon: AppIcons.shield,
                   onTap: () =>
                       _open(context, onOpenPrivacy, '/settings/privacy'),
+                ),
+                SettingsRowTile(
+                  label: 'Cek pembaruan',
+                  icon: AppIcons.refresh,
+                  value: appUpdate.isChecking
+                      ? 'Memeriksa...'
+                      : appUpdate.hasAvailableUpdate
+                      ? 'Tersedia'
+                      : (appUpdate.installedVersion?.version ?? '-'),
+                  onTap: appUpdate.isChecking
+                      ? null
+                      : () => _handleCheckUpdate(context, appUpdate),
                 ),
               ],
             ),
@@ -164,7 +203,7 @@ class SettingsScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: AppSpacing.s5),
-            Text('Dolenae.id · versi 1.0.0', style: AppTextStyles.caption),
+            Text(appUpdate.versionCaption, style: AppTextStyles.caption),
           ],
         ),
       ),

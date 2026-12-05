@@ -21,7 +21,7 @@ const ACCEPTED_TYPES = [
   "image/avif",
 ];
 const ACCEPT_ATTR = ACCEPTED_TYPES.join(",");
-const MAX_BYTES = 5 * 1024 * 1024;
+const MAX_BYTES = 4 * 1024 * 1024;
 
 interface PendingUpload {
   id: string;
@@ -78,7 +78,7 @@ export function ImageUploader({
       if (file.size > MAX_BYTES) {
         toast({
           title: `"${file.name}" terlalu besar`,
-          description: "Ukuran maksimal 5 MB per foto.",
+          description: "Ukuran maksimal 4 MB per foto.",
           variant: "danger",
         });
         continue;
@@ -179,7 +179,7 @@ export function ImageUploader({
           Seret foto ke sini
         </p>
         <p className="mt-1 text-xs text-body">
-          JPEG, PNG, WebP, GIF, atau AVIF · maksimal 5 MB per foto
+          JPEG, PNG, WebP, GIF, atau AVIF · maksimal 4 MB per foto
         </p>
         <button
           type="button"

@@ -28,7 +28,7 @@ interface UserDialogProps {
   token: string;
   onClose: () => void;
   onSaved: (message: string) => void;
-  onUnauthorized: () => void;
+  onUnauthorized: (failedToken?: string) => void;
 }
 
 const SAVED_MESSAGES: Record<"create" | "edit" | "delete", string> = {

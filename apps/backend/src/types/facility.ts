@@ -7,6 +7,7 @@ import type {
   facilityListQuerySchema,
   facilityProductParamsSchema,
   productListQuerySchema,
+  searchFacilityPlacesSchema,
   updateFacilityProductSchema,
   updateFacilitySchema,
 } from "../schemas/facility.schema";
@@ -31,6 +32,9 @@ export type FacilityIdParams = z.infer<typeof facilityIdParamsSchema>;
 export type FacilityListQuery = z.infer<typeof facilityListQuerySchema>;
 export type FacilityProductParams = z.infer<typeof facilityProductParamsSchema>;
 export type ProductListQuery = z.infer<typeof productListQuerySchema>;
+export type SearchFacilityPlacesBody = z.infer<
+  typeof searchFacilityPlacesSchema
+>;
 export type CreateFacilityProductBody = z.infer<
   typeof createFacilityProductSchema
 >;
@@ -54,6 +58,8 @@ export interface PublicFacility {
   contact: string;
   contactEmail: string | null;
   website: string | null;
+  googlePlaceId: string | null;
+  googleMapsUrl: string | null;
   bannerUrl: string | null;
   status: FacilityStatus;
   createdAt: string;
@@ -75,6 +81,13 @@ export interface PublicFacilityProduct {
 
 export interface PublicFacilityDetail extends PublicFacility {
   products: PublicFacilityProduct[];
+}
+
+export interface FacilityPlaceSearchItem {
+  placeId: string;
+  name: string;
+  formattedAddress: string | null;
+  primaryType: string | null;
 }
 
 /** Product row joined with its facility/destination for merchant listings. */

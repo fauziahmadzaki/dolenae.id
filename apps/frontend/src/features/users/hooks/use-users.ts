@@ -1,7 +1,12 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError } from "~/lib/api/types";
+import {
+  bindMutationRequestToken,
+  buildScopedQueryKey,
+  extractUnauthorizedToken,
+  type TokenBoundVariables,
+} from "~/features/auth/utils/session-query";
 import { usersApi, type UserListQuery } from "../api/users";
 
 export function useUsers(
@@ -9,9 +14,10 @@ export function useUsers(
   token: string | null | undefined,
   enabled: boolean,
 ) {
+  const requestToken = token?.trim() || undefined;
   return useQuery({
-    queryKey: ["users", query],
-    queryFn: ({ signal }) => usersApi.list(query, token ?? undefined, signal),
+    queryKey: buildScopedQueryKey(["users"], requestToken, query),
+    queryFn: ({ signal }) => usersApi.list(query, requestToken, signal),
     enabled,
     retry: false,
   });
@@ -22,9 +28,10 @@ export function useUser(
   token: string | null | undefined,
   enabled: boolean,
 ) {
+  const requestToken = token?.trim() || undefined;
   return useQuery({
-    queryKey: ["user", id],
-    queryFn: ({ signal }) => usersApi.get(id!, token ?? undefined, signal),
+    queryKey: buildScopedQueryKey(["user"], requestToken, id),
+    queryFn: ({ signal }) => usersApi.get(id!, requestToken, signal),
     enabled: enabled && Boolean(id),
     retry: false,
   });
@@ -38,7 +45,7 @@ export type UserMutationInput =
 interface MutationOptions {
   token?: string;
   onSaved: () => void;
-  onUnauthorized: () => void;
+  onUnauthorized: (failedToken?: string) => void;
 }
 
 export function useUserMutation({
@@ -48,23 +55,37 @@ export function useUserMutation({
 }: MutationOptions) {
   const cache = useQueryClient();
 
-  return useMutation({
-    mutationFn: async (input: UserMutationInput): Promise<unknown> => {
+  const mutation = useMutation({
+    mutationFn: async ({
+      input,
+      requestToken,
+    }: TokenBoundVariables<UserMutationInput>): Promise<unknown> => {
+      if (!requestToken) {
+        throw new Error("Sesi berakhir. Silakan masuk kembali.");
+      }
       switch (input.kind) {
         case "create":
-          return usersApi.create(input.payload, token);
+          return usersApi.create(input.payload, requestToken);
         case "edit":
-          return usersApi.update(input.id, input.payload, token);
+          return usersApi.update(input.id, input.payload, requestToken);
         case "delete":
-          return usersApi.remove(input.id, token);
+          return usersApi.remove(input.id, requestToken);
       }
     },
     onSuccess: () => {
       cache.invalidateQueries({ queryKey: ["users"] });
       onSaved();
     },
-    onError: (error) => {
-      if (error instanceof ApiError && error.status === 401) onUnauthorized();
+    onError: (error, variables) => {
+      const failedToken = extractUnauthorizedToken(
+        error,
+        variables.requestToken,
+      );
+      if (failedToken) {
+        onUnauthorized(failedToken);
+      }
     },
   });
+
+  return bindMutationRequestToken(mutation, token);
 }

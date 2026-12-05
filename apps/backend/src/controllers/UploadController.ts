@@ -28,11 +28,11 @@ class UploadController {
   /** DELETE /api/uploads?url= — admin removes an uploaded image. */
   remove: RequestHandler = async (req, res, next) => {
     try {
+      if (req.user?.role !== "admin") throw new ForbiddenError();
       const { url } = getValidated<DeleteUploadQuery>(req, "query");
       const key = storageService.keyForPublicUrl(url);
       if (!key) throw new ValidationError("URL gambar bukan milik storage Dolenae");
       const isGallery = key.startsWith("gallery/");
-      if (isGallery && req.user?.role !== "admin") throw new ForbiddenError();
       const result = isGallery
         ? await galleryService.discardUnregistered(key)
         : await storageService.deleteByUrl(url);

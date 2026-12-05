@@ -9,10 +9,17 @@ import type {
   AiPreferenceInput,
 } from "../../types/ai";
 import { AppError } from "../../utils/errors";
+import type { DestinationGeoTarget } from "../../types/weather";
+import { bmkgService } from "../BmkgService";
 import { destinationService } from "../DestinationService";
 import { geminiService } from "./GeminiService";
 import { itineraryService } from "./ItineraryService";
 import { aiRetrieval } from "./RetrievalService";
+import {
+  MAX_BRIEFING_LINES,
+  capBriefingLines,
+  capGroundedLines,
+} from "./SimaksiChecklistHelper";
 
 class AiService {
   private normalizeProvinceName(value?: string | null): string {
@@ -56,9 +63,33 @@ class AiService {
     return createHash("sha256")
       // Bump when the prompt/retrieval contract changes so older cached rows do
       // not bypass new grounding/notice rules.
-      .update("ai-v6:")
+      .update("ai-v12:")
       .update(JSON.stringify(input, Object.keys(input).sort()))
       .digest("hex");
+  }
+
+  private normalizeBriefing(result: AiItineraryPayload): AiItineraryPayload {
+    const supportLinePrefixes = (result.sources ?? [])
+      .filter((s) => s.type === "support")
+      .map((s) => `${s.label} (`);
+    return {
+      ...result,
+      briefing: {
+        ...result.briefing,
+        grounded: capGroundedLines(result.briefing?.grounded ?? [], {
+          maxLines: MAX_BRIEFING_LINES,
+          supportLinePrefixes,
+        }),
+        general: capBriefingLines(
+          result.briefing?.general ?? [],
+          MAX_BRIEFING_LINES,
+        ),
+        warnings: capBriefingLines(
+          result.briefing?.warnings ?? [],
+          MAX_BRIEFING_LINES,
+        ),
+      },
+    };
   }
 
   /** Add a consistent "not found in catalog" notice to any engine result. */
@@ -94,9 +125,107 @@ class AiService {
       notice,
       briefing: {
         ...result.briefing,
-        warnings: [...new Set(warnings)],
+        warnings: capBriefingLines(warnings),
       },
     };
+  }
+
+  /**
+   * Append live BMKG weather/earthquake warnings for matched destinations
+   * without mutating the stored AI cache row or failing if BMKG is offline.
+   */
+  async attachLiveBmkgWarnings(
+    result: AiItineraryPayload,
+    context?: AiContext,
+  ): Promise<AiItineraryPayload> {
+    const normalized = this.normalizeBriefing(result);
+    const BMKG_ENRICH_TIMEOUT_MS = 2000;
+    const deadlineController = new AbortController();
+    const timer = setTimeout(
+      () => deadlineController.abort(),
+      BMKG_ENRICH_TIMEOUT_MS,
+    );
+
+    try {
+      let targets: DestinationGeoTarget[] = [];
+      if (context?.destinations.length) {
+        targets = context.destinations.map((d) => ({
+          id: d.id,
+          name: d.name,
+          province: d.province ?? "",
+          district: d.regency ?? "",
+          latitude: d.latitude ?? null,
+          longitude: d.longitude ?? null,
+        }));
+      } else if ((result.recommendations?.length ?? 0) > 0) {
+        const recIds = [
+          ...new Set(
+            (result.recommendations ?? []).map((r) => r.destinationId),
+          ),
+        ];
+        targets = await Promise.race([
+          destinationService.findPublishedGeoTargetsByIds(recIds),
+          new Promise<DestinationGeoTarget[]>((resolve) => {
+            deadlineController.signal.addEventListener(
+              "abort",
+              () => resolve([]),
+              { once: true },
+            );
+          }),
+        ]);
+      }
+
+      if (targets.length === 0 || deadlineController.signal.aborted) {
+        return normalized;
+      }
+
+      const feed = await Promise.race([
+        bmkgService.getAlertsFeed(targets, {
+          signal: deadlineController.signal,
+        }),
+        new Promise<null>((resolve) => {
+          if (deadlineController.signal.aborted) {
+            resolve(null);
+            return;
+          }
+          deadlineController.signal.addEventListener(
+            "abort",
+            () => resolve(null),
+            { once: true },
+          );
+        }),
+      ]);
+      if (!feed || feed.items.length === 0) return normalized;
+
+      const liveLines = feed.items.map((item) =>
+        item.body.endsWith("Sumber: BMKG")
+          ? `${item.title}: ${item.body}`
+          : `${item.title}: ${item.body} Sumber: BMKG`,
+      );
+      const boundedLive = capBriefingLines(liveLines, MAX_BRIEFING_LINES);
+      const liveSet = new Set(boundedLive);
+      const existingWithoutLive = normalized.briefing.warnings.filter(
+        (w) => !liveSet.has(w),
+      );
+      const existingBudget = Math.max(
+        0,
+        MAX_BRIEFING_LINES - boundedLive.length,
+      );
+      return {
+        ...normalized,
+        briefing: {
+          ...normalized.briefing,
+          warnings: [
+            ...existingWithoutLive.slice(0, existingBudget),
+            ...boundedLive,
+          ],
+        },
+      };
+    } catch {
+      return normalized;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** Preference options derived from destinations currently in the catalog. */
@@ -155,7 +284,9 @@ class AiService {
         cacheSince,
       );
       if (cached) {
-        return cached.resultJson as AiItineraryPayload;
+        return this.attachLiveBmkgWarnings(
+          cached.resultJson as AiItineraryPayload,
+        );
       }
     }
 
@@ -172,22 +303,26 @@ class AiService {
 
     const startedAt = Date.now();
     const context = await aiRetrieval.build(input);
+    const effectivePreference = context.preference;
 
     // Gemini is optional. Skip it entirely when retrieval found no destination,
     // otherwise the model tends to invent generic ungrounded stops.
     let result =
       context.destinations.length > 0
-        ? await geminiService.generate(context, input)
+        ? await geminiService.generate(context, effectivePreference)
         : null;
     if (!result) {
-      result = itineraryService.build(context, input);
+      result = itineraryService.build(context, effectivePreference);
     }
     result = this.attachQueryNotice(result, context);
 
     // Keep the AI checklist useful even when the model returns only a few
     // items. The deterministic list fills the gaps without touching the
     // model's itinerary.
-    const originDiff = this.needsInterprovinceTransport(context, input);
+    const originDiff = this.needsInterprovinceTransport(
+      context,
+      effectivePreference,
+    );
     const hasInterprovinceAlternatives = result.checklistItems.some(
       (item) =>
         item.alternativeGroup === "transport-antarprovinsi" ||
@@ -199,13 +334,22 @@ class AiService {
         (originDiff && !hasInterprovinceAlternatives))
     ) {
       const requestedDays = Math.min(
-        Math.max(input.durationDays ?? 2, 1),
+        Math.max(effectivePreference.durationDays ?? 2, 1),
         7,
       );
+      const scheduledIds = new Set(
+        result.itinerary.days
+          .flatMap((day) => day.items.map((item) => item.destinationId))
+          .filter((id): id is string => Boolean(id)),
+      );
+      const scheduledDestinations =
+        scheduledIds.size > 0
+          ? context.destinations.filter((dest) => scheduledIds.has(dest.id))
+          : context.destinations;
       const fallback = itineraryService.buildChecklist(
         context,
-        input,
-        context.destinations,
+        effectivePreference,
+        scheduledDestinations,
         requestedDays,
       );
       const additions =
@@ -225,6 +369,12 @@ class AiService {
         checklist: checklistItems.map((item) => item.name),
       };
     }
+
+    result = itineraryService.applyPostReasoningChecks(
+      result,
+      context,
+      effectivePreference,
+    );
 
     result = {
       ...result,
@@ -246,7 +396,7 @@ class AiService {
       })
       .catch(() => undefined);
 
-    return result;
+    return this.attachLiveBmkgWarnings(result, context);
   }
 }
 

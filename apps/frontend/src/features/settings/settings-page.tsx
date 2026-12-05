@@ -16,7 +16,10 @@ import { Input } from "~/components/ui/input";
 import { Select } from "~/components/ui/select";
 import { useToast } from "~/components/ui/toaster";
 import { ApiError } from "~/lib/api/types";
+import { PERSISTENT_LOGOUT_WARNING } from "~/features/auth/hooks/auth-store";
 import { useAuth } from "~/features/auth/hooks/use-auth";
+import { runUnauthorizedSessionCleanup } from "~/features/auth/utils/login-flow";
+import { extractUnauthorizedToken } from "~/features/auth/utils/session-query";
 import { cn } from "~/lib/cn";
 import type { GeminiModel } from "./api/ai-settings";
 import {
@@ -39,11 +42,14 @@ const message = (error: unknown) => {
 };
 
 const DEFAULT_MODELS = [
+  "gemini-3.5-flash-lite",
   "gemini-3.5-flash",
   "gemini-3.6-flash",
   "gemini-3.7-flash",
   "gemini-3.8-flash",
 ];
+
+const LEGACY_MODEL_RE = /^gemini-(?:1\.|2\.|3(?:\.[0-4]|-))/i;
 
 export function SettingsPage() {
   const auth = useAuth();
@@ -61,16 +67,25 @@ export function SettingsPage() {
   const testMutation = useTestAi(auth.token);
 
   const [apiKey, setApiKey] = useState("");
-  const [model, setModel] = useState("gemini-3.5-flash");
+  const [model, setModel] = useState("gemini-3.5-flash-lite");
   const [models, setModels] = useState<GeminiModel[]>([]);
   const [prompt, setPrompt] = useState(
     "Balas dengan satu kalimat: koneksi berhasil.",
   );
 
-  const handleError = (error: unknown) => {
-    if (error instanceof ApiError && error.status === 401) {
-      auth.logout();
-      router.replace("/auth/login");
+  const handleError = async (error: unknown) => {
+    const failedToken = extractUnauthorizedToken(error);
+    if (failedToken) {
+      await runUnauthorizedSessionCleanup({
+        failedToken,
+        invalidateSession: auth.invalidateSession,
+        onPersistentCleanupFailure: () => {
+          toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+        },
+        onInvalidated: () => {
+          router.replace("/auth/login");
+        },
+      });
       toast({
         title: "Sesi admin berakhir. Silakan masuk lagi.",
         variant: "danger",
@@ -88,15 +103,27 @@ export function SettingsPage() {
     if (auth.hydrated && !auth.token) router.replace("/auth/login");
   }, [auth.hydrated, auth.token, router]);
 
+  const invalidateSession = auth.invalidateSession;
+
   useEffect(() => {
-    if (
-      settings.error instanceof ApiError &&
-      settings.error.status === 401
-    ) {
-      auth.logout();
-      router.replace("/auth/login");
-    }
-  }, [settings.error, auth, router]);
+    const failedToken = extractUnauthorizedToken(settings.error);
+    if (!failedToken) return;
+    let cancelled = false;
+    void runUnauthorizedSessionCleanup({
+      failedToken,
+      invalidateSession,
+      isCancelled: () => cancelled,
+      onPersistentCleanupFailure: () => {
+        toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+      },
+      onInvalidated: () => {
+        router.replace("/auth/login");
+      },
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [settings.error, invalidateSession, router, toast]);
 
   if (!auth.hydrated || !auth.token) {
     return (
@@ -131,10 +158,19 @@ export function SettingsPage() {
       ...models.map((item) => item.id),
       ...(data?.model ? [data.model] : []),
     ]);
-    return [...values].map((value) => ({
-      value,
-      label: models.find((item) => item.id === value)?.displayName ?? value,
-    }));
+    return [...values].map((value) => {
+      const fetched = models.find((item) => item.id === value);
+      const baseLabel = fetched?.displayName ?? value;
+      const isLegacy =
+        LEGACY_MODEL_RE.test(value) ||
+        (value === data?.model &&
+          !DEFAULT_MODELS.includes(value) &&
+          !fetched);
+      return {
+        value,
+        label: isLegacy ? `${baseLabel} (model lama)` : baseLabel,
+      };
+    });
   })();
 
   const save = () => {
@@ -145,7 +181,7 @@ export function SettingsPage() {
       },
       {
         onSuccess: () => setApiKey(""),
-        onError: handleError,
+        onError: (error) => void handleError(error),
       },
     );
   };
@@ -159,7 +195,7 @@ export function SettingsPage() {
           variant: "success",
         });
       },
-      onError: handleError,
+      onError: (error) => void handleError(error),
     });
   };
 
@@ -328,11 +364,11 @@ export function SettingsPage() {
         </div>
 
         <Button
-          onClick={() =>
+          onClick={() => {
             testMutation.mutate(prompt, {
-              onError: handleError,
-            })
-          }
+              onError: (error) => void handleError(error),
+            });
+          }}
           disabled={testMutation.isPending}
         >
           {testMutation.isPending && (

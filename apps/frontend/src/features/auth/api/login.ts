@@ -2,7 +2,11 @@
 
 import { post } from "~/lib/api/server";
 import { ApiError } from "~/lib/api/types";
-import { loginSchema, type LoginInput } from "../types/login-schema";
+import {
+  loginSchema,
+  parseGoogleIdToken,
+  type LoginInput,
+} from "../types/login-schema";
 import type { AuthTokenResponse } from "../types";
 
 export type LoginActionResult =
@@ -36,5 +40,30 @@ export async function loginAction(input: LoginInput): Promise<LoginActionResult>
       return { ok: false, message: error.message };
     }
     return { ok: false, message: "Terjadi kesalahan. Silakan coba lagi." };
+  }
+}
+
+/**
+ * Server action that forwards a Google Identity Services ID token to
+ * `POST /api/auth/google` and normalises errors safely.
+ */
+export async function googleLoginAction(
+  idToken: unknown,
+): Promise<LoginActionResult> {
+  const trimmed = parseGoogleIdToken(idToken);
+  if (!trimmed) {
+    return { ok: false, message: "Token Google tidak valid." };
+  }
+
+  try {
+    const { data } = await post<AuthTokenResponse>("/auth/google", {
+      idToken: trimmed,
+    });
+    return { ok: true, data };
+  } catch (error) {
+    if (error instanceof ApiError) {
+      return { ok: false, message: error.message };
+    }
+    return { ok: false, message: "Gagal masuk dengan Google. Silakan coba lagi." };
   }
 }

@@ -131,17 +131,13 @@ describe("Uploads API (/api/uploads)", () => {
     );
   });
 
-  it("keeps merchant uploads working in the legacy folders", async () => {
+  it("keeps merchant uploads working in the legacy folders but blocks merchant delete", async () => {
     vi.mocked(storageService.uploadImage).mockResolvedValueOnce({
       url: "http://localhost:9000/dolenae/destinations/merchant.png",
       key: "destinations/merchant.png",
       name: "merchant.png",
       size: png.length,
       mime: "image/png",
-    });
-    vi.mocked(storageService.deleteByUrl).mockResolvedValueOnce({
-      key: "destinations/merchant.png",
-      deleted: true,
     });
 
     const merchantToken = await signAccessToken({
@@ -162,7 +158,9 @@ describe("Uploads API (/api/uploads)", () => {
     await request(app)
       .delete(`/api/uploads?url=${url}`)
       .auth(merchantToken, { type: "bearer" })
-      .expect(200);
+      .expect(403);
+
+    expect(storageService.deleteByUrl).not.toHaveBeenCalled();
   });
 
   it("blocks merchants from gallery objects", async () => {

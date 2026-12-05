@@ -4,13 +4,35 @@ import type {
   aiItinerarySchema,
 } from "../schemas/ai.schema";
 import type {
+  extractSimaksiBodySchema,
   testAiSchema,
   updateAiSettingsSchema,
 } from "../schemas/ai-admin.schema";
+import type { DestinationSimaksi } from "./destination";
 
 export type AiItineraryBody = z.infer<typeof aiItinerarySchema>;
 export type UpdateAiSettingsBody = z.infer<typeof updateAiSettingsSchema>;
 export type TestAiBody = z.infer<typeof testAiSchema>;
+export type ExtractSimaksiBody = z.infer<typeof extractSimaksiBodySchema>;
+
+export interface SimaksiExtractionDraft {
+  required: boolean;
+  url: string | null;
+  provider: string | null;
+  feeWeekday: number | null;
+  feeWeekend: number | null;
+  quotaInfo: string | null;
+  requirements: string[];
+  notes: string | null;
+}
+
+export interface SimaksiExtractionResult {
+  extracted: SimaksiExtractionDraft;
+  confidence: "high" | "medium" | "low";
+  warnings: string[];
+  model: string;
+  latencyMs: number;
+}
 
 // --- Domain & engine payloads ---------------------------------------------
 
@@ -27,8 +49,12 @@ export interface AiPreferenceInput {
   difficulty?: Difficulty;
   durationDays?: number;
   budgetPerPerson?: number;
+  preferLowCost?: boolean;
   needsAccommodation?: boolean;
   needsTransport?: boolean;
+  peopleCount?: number;
+  startDate?: string;
+  planTitle?: string;
   note?: string;
 }
 
@@ -40,12 +66,22 @@ export interface AiContextDestination {
   images: string[];
   province: string | null;
   regency: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  accessPoint?: string | null;
+  accessDescription?: string | null;
+  accessDuration?: string | null;
+  accessTransport?: string[];
   difficulty: Difficulty;
   elevationMeters: number | null;
   bestSeason: string[];
   guideRequired: boolean;
+  simaksi?: DestinationSimaksi;
   description: string | null;
   categories: string[];
+  estimatedCostPerPerson?: number | null;
+  costSummary?: string | null;
+  isExplicit?: boolean;
 }
 
 export interface AiContextSupport {
@@ -89,6 +125,7 @@ export interface AiItineraryItem {
   destinationId: string | null;
   destinationName: string;
   routeId: string | null;
+  supportIds?: string[];
   activity: string;
   startTime?: string;
   costEstimate?: string;

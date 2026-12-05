@@ -31,6 +31,8 @@ class CachedDestinations extends Table {
 
   BoolColumn get verified => boolean().withDefault(const Constant(false))();
   TextColumn get categoryIds => text().withDefault(const Constant('[]'))();
+  TextColumn get facilities => text().withDefault(const Constant('{}'))();
+  TextColumn get simaksi => text().nullable()();
   IntColumn get sortOrder => integer()();
 
   IntColumn get lastFetched => integer()();
@@ -48,14 +50,35 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.e);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onUpgrade: (migrator, from, to) async {
       if (from < 3) {
-        // v3 drops `facilities` and `entry_fee` (no longer sent by the API).
-        await migrator.alterTable(TableMigration(cachedDestinations));
+        // Recreates table at current schema, marking columns added after v2 as newColumns.
+        await migrator.alterTable(
+          TableMigration(
+            cachedDestinations,
+            newColumns: [
+              cachedDestinations.facilities,
+              cachedDestinations.simaksi,
+            ],
+          ),
+        );
+      } else {
+        if (from < 4) {
+          await migrator.addColumn(
+            cachedDestinations,
+            cachedDestinations.facilities,
+          );
+        }
+        if (from < 5) {
+          await migrator.addColumn(
+            cachedDestinations,
+            cachedDestinations.simaksi,
+          );
+        }
       }
       if (from < 2) {
         // Cache lama mengubah guide unknown menjadi false; jangan klaim fakta.

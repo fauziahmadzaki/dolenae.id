@@ -22,7 +22,7 @@ abstract final class AppConfig {
   /// mengubah kode: `flutter run --dart-define=GOOGLE_SERVER_CLIENT_ID=...`.
   static const googleServerClientId = String.fromEnvironment(
     'GOOGLE_SERVER_CLIENT_ID',
-    defaultValue: '797381430234-k8qeviono7a1qcdffp4eesfjd8vdri4c.apps.googleusercontent.com',
+    defaultValue: '644010143576-ela5f8ksudcfm8f25oejv18thc7cu2pl.apps.googleusercontent.com',
   );
 
   /// Client ID khusus iOS/macOS. Boleh dikosongkan bila sudah dipasang di
@@ -30,4 +30,15 @@ abstract final class AppConfig {
   static const googleIosClientId = String.fromEnvironment(
     'GOOGLE_IOS_CLIENT_ID',
   );
+
+  /// Aktifkan Google Maps SDK di Android saat build menyertakan API key.
+  static const googleMapsEnabled = bool.fromEnvironment(
+    'GOOGLE_MAPS_ENABLED',
+    defaultValue: false,
+  );
+
+  static bool get useGoogleMapsOnCurrentPlatform =>
+      googleMapsEnabled &&
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.android;
 }

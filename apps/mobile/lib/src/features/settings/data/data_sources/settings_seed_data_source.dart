@@ -3,25 +3,7 @@ import 'package:dolenae_mobile/src/features/settings/domain/entities/faq_item.da
 
 /// Default settings and help content.
 abstract final class SettingsSeedData {
-  static final DateTime now = DateTime.now();
-
-  static DateTime _ago(Duration duration) => now.subtract(duration);
-
-  static final settings = AppSettings(
-    activeDevices: [
-      ActiveDevice(
-        id: 'dev-1',
-        label: 'Xiaomi Redmi Note 13',
-        lastActiveAt: _ago(const Duration(minutes: 12)),
-        current: true,
-      ),
-      ActiveDevice(
-        id: 'dev-2',
-        label: 'Chrome di Windows',
-        lastActiveAt: _ago(const Duration(days: 1, hours: 4)),
-      ),
-    ],
-  );
+  static const settings = AppSettings(activeDevices: []);
 
   static const faqs = <FaqItem>[
     FaqItem(

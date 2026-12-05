@@ -40,6 +40,16 @@ export const destinations = pgTable(
     // Media & publishing
     images: text("images").array().notNull().default([]),
     guideRequired: boolean("guide_required").notNull().default(false),
+    // SIMAKSI & official permit redirect
+    simaksiRequired: boolean("simaksi_required").notNull().default(false),
+    simaksiUrl: varchar("simaksi_url", { length: 500 }),
+    simaksiProvider: varchar("simaksi_provider", { length: 160 }),
+    simaksiFeeWeekday: integer("simaksi_fee_weekday"),
+    simaksiFeeWeekend: integer("simaksi_fee_weekend"),
+    simaksiQuotaInfo: varchar("simaksi_quota_info", { length: 240 }),
+    simaksiRequirements: text("simaksi_requirements").array().notNull().default([]),
+    simaksiNotes: text("simaksi_notes"),
+    simaksiVerifiedAt: timestamp("simaksi_verified_at", { withTimezone: true }),
     status: destinationStatusEnum("status").notNull().default("draft"),
     verified: boolean("verified").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })

@@ -256,8 +256,13 @@ Map<String, dynamic> _userToJson(AuthUser user) => {
   'name': user.name,
   'email': user.email,
   'role': user.role,
+  'provider': user.provider,
   'avatarUrl': user.avatarUrl,
+  'phone': user.phone,
+  'city': user.city,
+  'bio': user.bio,
   'emailVerifiedAt': user.emailVerifiedAt?.toIso8601String(),
+  'createdAt': user.createdAt?.toIso8601String(),
 };
 
 AuthUser _userFromJson(Map<String, dynamic> json) => AuthUser(
@@ -265,6 +270,11 @@ AuthUser _userFromJson(Map<String, dynamic> json) => AuthUser(
   name: json['name'] as String? ?? 'Pengguna',
   email: json['email'] as String? ?? '',
   role: json['role'] as String? ?? 'wisatawan',
+  provider: json['provider'] as String?,
   avatarUrl: json['avatarUrl'] as String?,
+  phone: json['phone'] as String?,
+  city: json['city'] as String?,
+  bio: json['bio'] as String?,
   emailVerifiedAt: DateTime.tryParse(json['emailVerifiedAt'] as String? ?? ''),
+  createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
 );

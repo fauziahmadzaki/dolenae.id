@@ -31,6 +31,25 @@ Destinasi alam (gunung, bukit, danau, air terjun, dsb).
 
 Nilai `difficulty`: `ramah-pemula` | `menengah` | `sulit`.
 
+**SIMAKSI (surat izin masuk kawasan konservasi):** API menambahkan objek
+`simaksi` pada destinasi dengan field `required` (boolean), `url` (portal resmi),
+`provider` (pengelola), `feeWeekday` dan `feeWeekend` (tarif WNI dalam rupiah),
+`quotaInfo`, `requirements[]`, `notes`, serta `verifiedAt` (waktu verifikasi
+ISO 8601). Objek dapat kosong/null bila informasi belum tersedia.
+
+Di PostgreSQL, data tersebut disimpan sebagai sembilan kolom datar pada tabel
+`destinations` (migrasi `0018_destination_simaksi.sql`):
+`simaksi_required` (boolean, default `false`, not null), `simaksi_url`
+(varchar(500)), `simaksi_provider` (varchar(160)), `simaksi_fee_weekday` dan
+`simaksi_fee_weekend` (integer), `simaksi_quota_info` (varchar(240)),
+`simaksi_requirements` (text[], default `{}`, not null), `simaksi_notes` (text),
+dan `simaksi_verified_at` (timestamp with time zone).
+
+Endpoint admin-only `POST /api/admin/ai/extract-simaksi` mengembalikan draf
+pratinjau ekstraksi Gemini dari PDF, gambar, atau teks. Endpoint ini tidak pernah
+menulis hasil ekstraksi langsung ke database; admin meninjau dan menerapkannya
+secara manual.
+
 > Implementasi backend (`apps/backend/src/db/models/`) menyimpan geografi dan
 > akses sebagai kolom datar (`province`, `regency`, `district`, `latitude`,
 > `longitude`, `accessPoint`, `accessDescription`, `accessTransport`,
@@ -81,7 +100,8 @@ archived`.
 - `description` (text, nullable)
 - `contact` (text, not null) — kontak utama (telepon/WhatsApp)
 - `contact_email` (varchar(255), nullable)
-- `website` (text, nullable)
+- `website` (text, nullable) — wajib URL `https://` publik yang valid
+- `google_place_id` (varchar(255), nullable) — ID tempat Google Places untuk derivasi runtime `googleMapsUrl` (`https://www.google.com/maps/place/?q=place_id:...`); payload Places API (ulasan, rating, jam buka, alamat, URI) **tidak** disimpan ke DB sesuai Google Maps Platform ToS Section 3.2.3
 - `banner_url` (text, nullable)
 - `status` (`facility_status`, not null, default `draft`)
 - `created_at`, `updated_at` (timestamptz, not null)
@@ -117,6 +137,7 @@ archived`.
   fasilitas `published` pada destinasi `published`.
 - `GET /api/facilities/:id` — detail + produk (draft/pending hanya owner/admin).
 - `GET /api/facilities/mine` — fasilitas milik merchant (admin: semua).
+- `POST /api/facilities/places/search` — pencarian sementara Google Places API (New) untuk menautkan `googlePlaceId` pada form merchant/admin (rate limit `20 req/menit`; memilih hasil hanya menautkan `google_place_id` tanpa menyalin atau menyimpan nama, koordinat, situs web, atau atribut Places API lainnya ke database).
 - `POST /api/facilities` — daftar fasilitas (merchant/admin).
 - `PATCH|DELETE /api/facilities/:id` — ubah/hapus (owner/admin).
 - `POST /api/facilities/:id/products`, `PATCH|DELETE /api/facilities/:id/products/:productId`.
@@ -196,6 +217,39 @@ Akses publik untuk visualisasi peta & elevasi (tanpa autentikasi, hanya untuk de
   `latency_ms`, `status`, `created_at`.
 - `facilities` (dulu `travel_supports`) menyimpan `price_min`/`price_max` (integer) untuk estimasi
   budget itinerary.
+
+#### Skema Tabel `trip_plans` & Endpoint `/api/plans`
+Rencana perjalanan disimpan per-akun di PostgreSQL (tabel `trip_plans`),
+terpisah dari cache AI:
+- Kolom utama: `id` (uuid PK), `user_id` (uuid FK `users(id)` `ON DELETE CASCADE`),
+  `title` (varchar(160)), `start_date` (`date`), `end_date` (`date`),
+  `people_count` (integer), `total_budget` (integer), `origin_province` (varchar(100)),
+  `note` (text), `summary` (text), `briefing_json` (jsonb), `days_json` (jsonb),
+  `sources_json` (jsonb), `checklist_json` (jsonb),
+  `destination_ids` (`text[]`), `notice` (text), `ai_warning` (text),
+  `engine` (`varchar(30)`: `'draft' | 'gemini' | 'deterministic'`),
+  `created_at`, `updated_at` (timestamptz).
+  Constraint: `trip_plans_date_range_check` (`end_date >= start_date`).
+- Tabel tombstone `trip_plan_deletions` (`user_id`, `client_id` PK, `deleted_at`)
+  mencatat penghapusan `client_id` secara atomik bersama `POST /api/plans`.
+- Endpoint `/api/plans` (wajib JWT auth, terisolasi per `userId`):
+  - `GET /api/plans` — daftar rencana milik user aktif (urut terbaru).
+  - `POST /api/plans` — buat rencana/draft baru (409 jika `client_id` sudah di-tombstone).
+  - `DELETE /api/plans/client/:clientId` — catat tombstone `client_id` & hapus baris terkait secara atomik.
+  - `GET /api/plans/:id`, `PATCH /api/plans/:id`, `DELETE /api/plans/:id` —
+    baca, perbarui (termasuk hasil itinerary AI & checklist), dan hapus rencana.
+
+#### Skema Tabel `saved_destinations` & Endpoint `/api/saved-destinations`
+Destinasi tersimpan (bookmark) disimpan per-akun di PostgreSQL (tabel `saved_destinations`):
+- Kolom utama: `user_id` (uuid FK `users(id)` `ON DELETE CASCADE`),
+  `destination_id` (uuid FK `destinations(id)` `ON DELETE CASCADE`),
+  `created_at` (timestamptz, default `now()`).
+  Primary key komposit: `(user_id, destination_id)`; index: `saved_destinations_user_created_idx (user_id, created_at)`.
+- Batas per-akun: maksimal `200` destinasi tersimpan berstatus `published` (`422` bila penuh); hanya destinasi berstatus `published` yang dapat disimpan, dihitung ke kuota, atau dikembalikan (`404` bila tidak ada/non-published). Jika destinasi yang sebelumnya tersimpan berubah ke `draft`/`archived` lalu diterbitkan kembali (`published`), baris bookmark tetap terjaga dan otomatis muncul kembali di `GET`; bookmark yang sudah ada tetap dapat dibaca dan dihapus walau jumlah aktif melebihi `200`, sedangkan penyimpanan baru mensyaratkan jumlah aktif `< 200`. Akun yang tidak ditemukan saat transaksi (`FOR UPDATE` / FK `23503`) mengembalikan `401`.
+- Endpoint `/api/saved-destinations` (wajib JWT auth, terisolasi per `userId`):
+  - `GET /api/saved-destinations` — daftar `PublicSavedDestination[]` (`{ id, destinationId, savedAt, destination }`) terurut terbaru dulu, dengan `destination` terhidrasi batch (kategori + hitungan fasilitas terbit).
+  - `PUT /api/saved-destinations/:destinationId` — simpan destinasi secara idempoten (`201` baru, `200` sudah ada).
+  - `DELETE /api/saved-destinations/:destinationId` — hapus destinasi tersimpan secara idempoten (`200 { deleted: true, destinationId }`).
 
 ## Relasi Ringkas
 

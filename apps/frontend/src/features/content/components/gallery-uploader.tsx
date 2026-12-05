@@ -16,7 +16,7 @@ const ACCEPTED_TYPES = [
   "image/gif",
   "image/avif",
 ];
-const MAX_BYTES = 5 * 1024 * 1024;
+const MAX_BYTES = 4 * 1024 * 1024;
 
 export interface GalleryUploadInput {
   url: string;
@@ -63,7 +63,7 @@ export function GalleryUploader({
     if (file.size > MAX_BYTES) {
       toast({
         title: `"${file.name}" terlalu besar`,
-        description: "Ukuran maksimal 5 MB per foto.",
+        description: "Ukuran maksimal 4 MB per foto.",
         variant: "danger",
       });
       return;
@@ -109,7 +109,7 @@ export function GalleryUploader({
       <UploadCloud aria-hidden className="mx-auto h-8 w-8 text-primary/70" />
       <p className="mt-2 text-sm font-semibold text-ink">Seret foto ke sini</p>
       <p className="mt-1 text-xs text-body">
-        JPEG, PNG, WebP, GIF, atau AVIF · maksimal 5 MB per foto
+        JPEG, PNG, WebP, GIF, atau AVIF · maksimal 4 MB per foto
       </p>
       <button
         type="button"
@@ -155,7 +155,7 @@ export function CoverPicker({ value, token, onChange, onUploading }: CoverPicker
     if (!ACCEPTED_TYPES.includes(file.type) || file.size > MAX_BYTES) {
       toast({
         title: "Gambar tidak valid",
-        description: "JPEG/PNG/WebP/GIF/AVIF, maksimal 5 MB.",
+        description: "JPEG/PNG/WebP/GIF/AVIF, maksimal 4 MB.",
         variant: "danger",
       });
       return;

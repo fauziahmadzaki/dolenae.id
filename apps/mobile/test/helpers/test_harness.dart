@@ -9,6 +9,10 @@ import 'package:dolenae_mobile/src/core/error/app_failure.dart';
 import 'package:dolenae_mobile/src/core/result/result.dart';
 import 'package:dolenae_mobile/src/features/ai/data/repositories/ai_repository_impl.dart';
 import 'package:dolenae_mobile/src/features/ai/presentation/controllers/ai_controller.dart';
+import 'package:dolenae_mobile/src/features/app_update/domain/entities/app_version_info.dart';
+import 'package:dolenae_mobile/src/features/app_update/domain/repositories/app_update_repository.dart';
+import 'package:dolenae_mobile/src/features/app_update/presentation/controllers/app_update_controller.dart';
+import 'package:dolenae_mobile/src/features/app_update/presentation/widgets/app_update_gate.dart';
 import 'package:dolenae_mobile/src/features/auth/domain/entities/auth_session.dart';
 import 'package:dolenae_mobile/src/features/auth/domain/repositories/auth_repository.dart';
 import 'package:dolenae_mobile/src/features/auth/presentation/controllers/auth_controller.dart';
@@ -35,8 +39,11 @@ import 'package:dolenae_mobile/src/features/plan/domain/repositories/location_re
 import 'package:dolenae_mobile/src/features/plan/domain/repositories/plan_repository.dart';
 import 'package:dolenae_mobile/src/features/plan/presentation/controllers/plan_controller.dart';
 import 'package:dolenae_mobile/src/features/checklist/presentation/screens/add_checklist_item_screen.dart';
+import 'package:dolenae_mobile/src/features/plan/domain/entities/plan_draft.dart';
 import 'package:dolenae_mobile/src/features/plan/presentation/screens/plan_checklist_screen.dart';
 import 'package:dolenae_mobile/src/features/plan/presentation/screens/plan_detail_screen.dart';
+import 'package:dolenae_mobile/src/features/plan/presentation/screens/plan_edit_screen.dart';
+import 'package:dolenae_mobile/src/features/plan/presentation/screens/select_destination_screen.dart';
 import 'package:dolenae_mobile/src/features/plan/presentation/screens/trip_plan_screen.dart';
 import 'package:dolenae_mobile/src/features/routes/domain/entities/route_graph.dart';
 import 'package:dolenae_mobile/src/features/routes/domain/repositories/route_repository.dart';
@@ -45,6 +52,9 @@ import 'package:dolenae_mobile/src/features/saved/data/repositories/saved_reposi
 import 'package:dolenae_mobile/src/features/saved/presentation/controllers/saved_controller.dart';
 import 'package:dolenae_mobile/src/features/settings/data/repositories/settings_repository_impl.dart';
 import 'package:dolenae_mobile/src/features/settings/presentation/controllers/settings_controller.dart';
+import 'package:dolenae_mobile/src/features/weather/domain/entities/destination_weather.dart';
+import 'package:dolenae_mobile/src/features/weather/domain/repositories/weather_repository.dart';
+import 'package:dolenae_mobile/src/features/weather/presentation/controllers/weather_controller.dart';
 import 'package:dolenae_mobile/src/app/theme/app_theme.dart';
 import 'package:dolenae_mobile/src/shared/widgets/dn_input.dart';
 import 'package:flutter/material.dart';
@@ -106,9 +116,15 @@ Future<void> useTestFonts() async {
   }
 }
 
-/// Font proporsional pertama yang ditemukan, diurutkan dari yang paling umum.
+/// Font proporsional pertama yang ditemukan: dahulukan aset font bundel repo
+/// agar metrik teks widget test konsisten lintas Windows, Linux CI, dan macOS,
+/// lalu fallback ke font sistem OS bila belum tersedia.
 ByteData? _readAnyFontBytes() {
   const candidates = <String>[
+    'assets/fonts/Inter-Regular.ttf',
+    'assets/fonts/Poppins-Regular.ttf',
+    'apps/mobile/assets/fonts/Inter-Regular.ttf',
+    'apps/mobile/assets/fonts/Poppins-Regular.ttf',
     'C:/Windows/Fonts/arial.ttf',
     'C:/Windows/Fonts/segoeui.ttf',
     'C:/Windows/Fonts/calibri.ttf',
@@ -135,6 +151,8 @@ class TestStores {
     AuthRepository? authRepository,
     String? rememberedEmail,
     CategoryRepository? categoryRepository,
+    WeatherRepository? weatherRepository,
+    AppUpdateRepository? appUpdateRepository,
     List<TripPlan>? plans,
     List<Destination>? destinations,
   }) : auth = AuthController(
@@ -165,7 +183,13 @@ class TestStores {
          AiRepositoryImpl(),
          const _TestLocationRepository(),
        ),
-       checklist = ChecklistController(ChecklistRepositoryImpl());
+       checklist = ChecklistController(ChecklistRepositoryImpl()),
+       weather = WeatherController(
+         weatherRepository ?? const _TestWeatherRepository(),
+       ),
+       appUpdate = AppUpdateController(
+         appUpdateRepository ?? const _TestAppUpdateRepository(),
+       )..initialize();
 
   final AuthController auth;
   final CategoriesController categoriesController;
@@ -179,6 +203,8 @@ class TestStores {
   final RoutesController routes;
   final PlanController plan;
   final ChecklistController checklist;
+  final WeatherController weather;
+  final AppUpdateController appUpdate;
 }
 
 /// Buat controller baru untuk assert terhadap perubahan state di layar.
@@ -214,14 +240,23 @@ class _TestPlanRepository implements PlanRepository {
   Future<Result<List<TripPlan>>> load() async => Success(_plans);
 
   @override
-  Future<Result<void>> save(TripPlan plan) async {
+  Future<Result<TripPlan>> create(TripPlan plan) async {
+    final created = plan.id.isEmpty
+        ? plan.copyWith(id: 'plan-test-${_plans.length + 1}')
+        : plan;
+    _plans = [created, ..._plans];
+    return Success(created);
+  }
+
+  @override
+  Future<Result<TripPlan>> update(TripPlan plan) async {
     final index = _plans.indexWhere((item) => item.id == plan.id);
     if (index >= 0) {
       _plans[index] = plan;
     } else {
       _plans = [plan, ..._plans];
     }
-    return const Success(null);
+    return Success(plan);
   }
 
   @override
@@ -302,7 +337,9 @@ class _TestRouteRepository implements RouteRepository {
 /// tidak melempar error saat diuji; semua tujuan lain diarahkan ke [_StubScreen].
 Widget wrapScreen(Widget child, {TestStores? store}) {
   final stores = store ?? TestStores();
+  final navigatorKey = GlobalKey<NavigatorState>();
   final router = GoRouter(
+    navigatorKey: navigatorKey,
     initialLocation: '/',
     routes: [
       GoRoute(path: '/', builder: (_, _) => child),
@@ -339,6 +376,25 @@ Widget wrapScreen(Widget child, {TestStores? store}) {
         builder: (_, _) => const _StubScreen(),
       ),
       GoRoute(path: '/plan', builder: (_, _) => const TripPlanScreen()),
+      GoRoute(
+        path: '/plan/select-destination',
+        builder: (_, state) {
+          final extra = state.extra;
+          if (extra is SelectDestinationArgs) {
+            return SelectDestinationScreen(
+              initialSelectedIds: extra.initialSelectedIds,
+              isEditMode: extra.isEditMode,
+              allowEmpty: extra.allowEmpty,
+            );
+          }
+          final draft = extra is PlanDraft ? extra : null;
+          final selectedIds = extra is Set<String> ? extra : const <String>{};
+          return SelectDestinationScreen(
+            draft: draft,
+            initialSelectedIds: selectedIds,
+          );
+        },
+      ),
       GoRoute(path: '/checklist', builder: (_, _) => const _StubScreen()),
       GoRoute(
         path: '/notifications',
@@ -349,6 +405,11 @@ Widget wrapScreen(Widget child, {TestStores? store}) {
         builder: (_, state) =>
             PlanDetailScreen(planId: state.pathParameters['id'] ?? ''),
         routes: [
+          GoRoute(
+            path: 'edit',
+            builder: (_, state) =>
+                PlanEditScreen(planId: state.pathParameters['id'] ?? ''),
+          ),
           GoRoute(
             path: 'checklist',
             builder: (_, state) =>
@@ -381,11 +442,16 @@ Widget wrapScreen(Widget child, {TestStores? store}) {
       ChangeNotifierProvider.value(value: stores.routes),
       ChangeNotifierProvider.value(value: stores.plan),
       ChangeNotifierProvider.value(value: stores.checklist),
+      ChangeNotifierProvider.value(value: stores.weather),
+      ChangeNotifierProvider.value(value: stores.appUpdate),
     ],
-    child: MaterialApp.router(
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
-      routerConfig: router,
+    child: AppUpdateGate(
+      navigatorKey: navigatorKey,
+      child: MaterialApp.router(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(),
+        routerConfig: router,
+      ),
     ),
   );
 }
@@ -508,6 +574,52 @@ class _TestAuthRepository implements AuthRepository {
 
   @override
   Future<void> writeRememberedEmail(String? email) async {}
+}
+
+class _TestWeatherRepository implements WeatherRepository {
+  const _TestWeatherRepository();
+
+  @override
+  Future<Result<DestinationWeather>> getDestinationWeather(
+    String destinationId,
+  ) async => Success(DestinationWeather.unavailable(destinationId));
+}
+
+class _TestAppUpdateRepository implements AppUpdateRepository {
+  const _TestAppUpdateRepository();
+
+  static const _installed = InstalledAppVersion(
+    version: '0.1.2',
+    buildNumber: 3,
+  );
+
+  @override
+  Future<InstalledAppVersion> getInstalledVersion() async => _installed;
+
+  @override
+  Future<Result<AppUpdateInfo>> checkForUpdate(
+    InstalledAppVersion installed,
+  ) async => Success(
+    AppUpdateInfo(
+      platform: 'android',
+      installedVersion: installed.version,
+      installedBuild: installed.buildNumber,
+      latestVersion: '0.1.2',
+      latestBuild: 3,
+      minSupportedBuild: 1,
+      updateAvailable: false,
+      forceUpdate: false,
+    ),
+  );
+
+  @override
+  Future<int?> getDismissedBuild() async => null;
+
+  @override
+  Future<void> setDismissedBuild(int buildNumber) async {}
+
+  @override
+  Future<Result<void>> openDownloadUrl(String url) async => const Success(null);
 }
 
 /// Placeholder untuk navigasi yang tidak sedang diuji.

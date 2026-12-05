@@ -23,6 +23,13 @@ if (config.storageDriver === "local") {
   process.exit(0);
 }
 
+if (config.storageDriver === "vercel-blob") {
+  console.log(
+    "STORAGE_DRIVER=vercel-blob — uploads are stored in Vercel Blob. Skip S3 bucket setup.",
+  );
+  process.exit(0);
+}
+
 const client = new S3Client({
   region: config.s3Region,
   endpoint: config.s3Endpoint,

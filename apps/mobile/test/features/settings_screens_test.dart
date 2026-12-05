@@ -1,8 +1,14 @@
+import 'package:dolenae_mobile/src/core/result/result.dart';
+import 'package:dolenae_mobile/src/features/auth/data/data_sources/auth_local_data_source.dart';
+import 'package:dolenae_mobile/src/features/auth/data/data_sources/secure_token_store.dart';
+import 'package:dolenae_mobile/src/features/auth/domain/entities/auth_session.dart';
+import 'package:dolenae_mobile/src/features/auth/domain/repositories/auth_repository.dart';
+import 'package:dolenae_mobile/src/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:dolenae_mobile/src/features/profile/presentation/screens/profile_screen.dart';
+import 'package:dolenae_mobile/src/features/settings/data/data_sources/settings_seed_data_source.dart';
 import 'package:dolenae_mobile/src/features/settings/domain/entities/app_settings.dart';
 import 'package:dolenae_mobile/src/features/settings/domain/entities/faq_item.dart';
 import 'package:dolenae_mobile/src/features/settings/domain/entities/feedback.dart';
-import 'package:dolenae_mobile/src/features/settings/data/data_sources/settings_seed_data_source.dart';
 import 'package:dolenae_mobile/src/features/settings/presentation/screens/settings_account_screen.dart';
 import 'package:dolenae_mobile/src/features/settings/presentation/screens/settings_faq_screen.dart';
 import 'package:dolenae_mobile/src/features/settings/presentation/screens/settings_feedback_screen.dart';
@@ -16,6 +22,8 @@ import 'package:dolenae_mobile/src/shared/widgets/dn_faq_accordion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/test_harness.dart';
 
@@ -94,11 +102,12 @@ void main() {
       expect(find.text('Notifikasi'), findsOneWidget);
       expect(find.text('Tema dan bahasa'), findsOneWidget);
       expect(find.text('Privasi dan keamanan'), findsOneWidget);
+      expect(find.text('Cek pembaruan'), findsOneWidget);
       expect(find.text('Bantuan dan FAQ'), findsOneWidget);
       expect(find.text('Kirim masukan'), findsOneWidget);
       expect(find.text('Mode hemat data'), findsOneWidget);
 
-      await scrollTo(tester, find.text('Dolenae.id · versi 1.0.0'));
+      await scrollTo(tester, find.text('Dolenae.id · versi 0.1.2 (3)'));
       expect(find.text('SESI'), findsOneWidget);
       expect(find.text('Keluar'), findsOneWidget);
     });
@@ -176,6 +185,7 @@ void main() {
       expect(find.text('Nama'), findsOneWidget);
       expect(find.text('Email'), findsOneWidget);
       expect(find.text('Peran'), findsOneWidget);
+      expect(find.text('Metode masuk'), findsOneWidget);
       expect(find.text('Bergabung'), findsOneWidget);
       expect(find.text('KEAMANAN'), findsOneWidget);
       expect(find.text('Kata sandi'), findsOneWidget);
@@ -183,19 +193,143 @@ void main() {
       expect(find.text('ZONA BERBAHAYA'), findsOneWidget);
       expect(find.text('Hapus akun'), findsOneWidget);
       expect(find.text('Ubah profil'), findsOneWidget);
+      expect(find.text('Dimas Wahyu'), findsNothing);
+      expect(find.text('dimas@mail.com'), findsNothing);
+      expect(find.text('Juli 2026'), findsNothing);
+      expect(find.text('Xiaomi Redmi Note 13'), findsNothing);
+      expect(find.text('Chrome di Windows'), findsNothing);
+      expect(find.text('Diperbarui 3 bulan lalu'), findsNothing);
     });
 
-    testWidgets('menampilkan daftar perangkat aktif dari seed', (tester) async {
-      await usePhone(tester);
-      await tester.pumpWidget(wrapScreen(const SettingsAccountScreen()));
-      await tester.pumpAndSettle();
+    testWidgets(
+      'menampilkan data AuthUser asli untuk akun Google dan fallback bersih saat belum masuk',
+      (tester) async {
+        await usePhone(tester);
+        final googleUser = AuthUser(
+          id: 'g-1',
+          name: 'Sari Wulandari',
+          email: 'sari.wulandari@gmail.com',
+          role: 'wisatawan',
+          provider: 'google',
+          createdAt: DateTime.utc(2026, 12, 2),
+        );
+        final auth = AuthController(
+          repository: _FixedAuthRepository(googleUser),
+          initialSession: AuthSession(token: 'tok', user: googleUser),
+        );
 
-      final devices = SettingsSeedData.settings.activeDevices;
-      expect(devices, isNotEmpty);
+        await tester.pumpWidget(
+          wrapScreen(
+            ChangeNotifierProvider<AuthController>.value(
+              value: auth,
+              child: const SettingsScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Sari Wulandari'), findsOneWidget);
+        expect(find.text('Dimas Wahyu'), findsNothing);
 
-      await scrollTo(tester, find.text('PERANGKAT AKTIF'));
-      expect(find.text(devices.first.label), findsOneWidget);
-      expect(find.text('Perangkat ini'), findsOneWidget);
+        await tester.pumpWidget(
+          wrapScreen(
+            ChangeNotifierProvider<AuthController>.value(
+              value: auth,
+              child: const SettingsAccountScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Sari Wulandari'), findsOneWidget);
+        expect(find.text('sari.wulandari@gmail.com'), findsOneWidget);
+        expect(find.text('Wisatawan'), findsOneWidget);
+        expect(find.text('Google'), findsOneWidget);
+        expect(find.text('Desember 2026'), findsOneWidget);
+        expect(find.text('Atur via reset'), findsOneWidget);
+        expect(find.text('Perangkat ini'), findsOneWidget);
+        expect(find.text('PERANGKAT AKTIF'), findsNothing);
+        expect(find.text('Dimas Wahyu'), findsNothing);
+        expect(find.text('Xiaomi Redmi Note 13'), findsNothing);
+        expect(find.text('Diperbarui 3 bulan lalu'), findsNothing);
+
+        var changePasswordTapped = 0;
+        await tester.pumpWidget(
+          wrapScreen(
+            ChangeNotifierProvider<AuthController>.value(
+              value: auth,
+              child: SettingsAccountScreen(
+                onChangePassword: () => changePasswordTapped++,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Kata sandi'));
+        await tester.pumpAndSettle();
+        expect(changePasswordTapped, 1);
+
+        // Legacy cache without provider renders 'Tidak diketahui'
+        const legacyUser = AuthUser(
+          id: 'legacy-1',
+          name: 'Akun Lama',
+          email: 'lama@example.test',
+          role: 'wisatawan',
+        );
+        expect(legacyUser.authMethodLabel, 'Tidak diketahui');
+        final legacyAuth = AuthController(
+          repository: _FixedAuthRepository(legacyUser),
+          initialSession: const AuthSession(token: 'tok-l', user: legacyUser),
+        );
+        await tester.pumpWidget(
+          wrapScreen(
+            ChangeNotifierProvider<AuthController>.value(
+              value: legacyAuth,
+              child: const SettingsAccountScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Akun Lama'), findsOneWidget);
+        expect(find.text('Tidak diketahui'), findsOneWidget);
+
+        // Unauthenticated fallback
+        await tester.pumpWidget(wrapScreen(const SettingsScreen()));
+        await tester.pumpAndSettle();
+        expect(find.text('Belum masuk'), findsOneWidget);
+
+        await tester.pumpWidget(wrapScreen(const SettingsAccountScreen()));
+        await tester.pumpAndSettle();
+        expect(find.text('-'), findsWidgets);
+        expect(find.text('Dimas Wahyu'), findsNothing);
+      },
+    );
+
+    test('AuthLocalDataSource menyimpan dan memulihkan provider serta createdAt', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final local = AuthLocalDataSource(_MemorySecureTokenStore(), prefs);
+      final createdAt = DateTime.utc(2026, 12, 2, 10, 30);
+
+      await local.save(
+        AuthSession(
+          token: 'jwt-123',
+          user: AuthUser(
+            id: 'u-google-1',
+            name: 'Sari Wulandari',
+            email: 'sari@gmail.com',
+            role: 'wisatawan',
+            provider: 'google',
+            createdAt: createdAt,
+          ),
+        ),
+      );
+
+      final restored = await local.read();
+      expect(restored, isNotNull);
+      expect(restored!.user.provider, 'google');
+      expect(restored.user.isGoogleAccount, isTrue);
+      expect(restored.user.createdAt?.toUtc(), createdAt);
+      expect(restored.user.memberSinceLabel, 'Desember 2026');
     });
 
     testWidgets('hapus akun memakai dialog konfirmasi', (tester) async {
@@ -544,4 +678,75 @@ void main() {
       expect(find.byIcon(AppIcons.starFilled), findsNWidgets(4));
     });
   });
+}
+
+class _MemorySecureTokenStore implements SecureTokenStore {
+  String? _token;
+
+  @override
+  Future<String?> readAccessToken() async => _token;
+
+  @override
+  Future<void> writeAccessToken(String value) async => _token = value;
+
+  @override
+  Future<void> clearAccessToken() async => _token = null;
+}
+
+class _FixedAuthRepository implements AuthRepository {
+  _FixedAuthRepository(this._user);
+
+  final AuthUser _user;
+
+  @override
+  Future<Result<AuthSession>> login({
+    required String email,
+    required String password,
+  }) async => Success(AuthSession(token: 'tok', user: _user));
+
+  @override
+  Future<Result<AuthSession>> googleSignIn() async =>
+      Success(AuthSession(token: 'tok', user: _user));
+
+  @override
+  Future<Result<AuthSession>> register({
+    required String name,
+    required String email,
+    required String password,
+  }) async => Success(AuthSession(token: 'tok', user: _user));
+
+  @override
+  Future<Result<AuthSession>> restore() async =>
+      Success(AuthSession(token: 'tok', user: _user));
+
+  @override
+  Future<Result<AuthSession>> verify() async =>
+      Success(AuthSession(token: 'tok', user: _user));
+
+  @override
+  Future<Result<AuthSession>> updateProfile({
+    required String name,
+    String? phone,
+    String? city,
+    String? bio,
+    String? avatarUrl,
+    bool clearAvatar = false,
+  }) async => Success(AuthSession(token: 'tok', user: _user));
+
+  @override
+  Future<Result<String>> forgotPassword({required String email}) async =>
+      const Success('ok');
+
+  @override
+  Future<Result<String>> resendVerificationEmail({required String email}) async =>
+      const Success('ok');
+
+  @override
+  Future<String?> readRememberedEmail() async => null;
+
+  @override
+  Future<void> writeRememberedEmail(String? email) async {}
+
+  @override
+  Future<Result<void>> logout() async => const Success(null);
 }

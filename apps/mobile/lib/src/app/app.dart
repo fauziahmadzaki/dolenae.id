@@ -10,6 +10,8 @@ import 'package:dolenae_mobile/src/app/di/app_dependencies.dart';
 import 'package:dolenae_mobile/src/app/router/app_router.dart';
 import 'package:dolenae_mobile/src/app/theme/app_theme.dart';
 import 'package:dolenae_mobile/src/features/ai/presentation/controllers/ai_controller.dart';
+import 'package:dolenae_mobile/src/features/app_update/presentation/controllers/app_update_controller.dart';
+import 'package:dolenae_mobile/src/features/app_update/presentation/widgets/app_update_gate.dart';
 import 'package:dolenae_mobile/src/features/auth/domain/entities/auth_session.dart';
 import 'package:dolenae_mobile/src/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:dolenae_mobile/src/features/checklist/presentation/controllers/checklist_controller.dart';
@@ -22,6 +24,7 @@ import 'package:dolenae_mobile/src/features/plan/presentation/controllers/plan_c
 import 'package:dolenae_mobile/src/features/routes/presentation/controllers/routes_controller.dart';
 import 'package:dolenae_mobile/src/features/saved/presentation/controllers/saved_controller.dart';
 import 'package:dolenae_mobile/src/features/settings/presentation/controllers/settings_controller.dart';
+import 'package:dolenae_mobile/src/features/weather/presentation/controllers/weather_controller.dart';
 
 class DolenaeApp extends StatefulWidget {
   const DolenaeApp({
@@ -40,7 +43,9 @@ class DolenaeApp extends StatefulWidget {
 }
 
 class _DolenaeAppState extends State<DolenaeApp> {
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   late final AuthController _auth;
+  late final AppUpdateController _appUpdate;
   late final CategoriesController _categories;
   late final DestinationsController _destinations;
   late final SettingsController _settings;
@@ -52,6 +57,7 @@ class _DolenaeAppState extends State<DolenaeApp> {
   late final RoutesController _routes;
   late final PlanController _plan;
   late final ChecklistController _checklist;
+  late final WeatherController _weather;
   late final GoRouter _router;
   String? _activeUserId;
 
@@ -75,6 +81,7 @@ class _DolenaeAppState extends State<DolenaeApp> {
     _notifications = NotificationsController(
       dependencies.notificationRepository,
     );
+    unawaited(_notifications.load());
     _saved = SavedController(dependencies.savedRepository);
     _ai = AiController(repository: dependencies.aiRepository);
     _explore = ExploreController(dependencies.exploreRepository);
@@ -86,13 +93,16 @@ class _DolenaeAppState extends State<DolenaeApp> {
       dependencies.locationRepository,
     );
     _checklist = ChecklistController(dependencies.checklistRepository);
+    _weather = WeatherController(dependencies.weatherRepository);
+    _appUpdate = AppUpdateController(dependencies.appUpdateRepository);
+    unawaited(_appUpdate.initialize());
 
     _activeUserId = _auth.session?.user.id;
-    _saved.setUserId(_activeUserId);
+    unawaited(_saved.setUserId(_activeUserId));
     unawaited(_plan.setUserId(_activeUserId));
     _auth.addListener(_handleAuthChanged);
 
-    _router = AppRouter.create(_auth);
+    _router = AppRouter.create(_auth, navigatorKey: _navigatorKey);
     // Validate the restored token; a revoked session redirects to /login.
     unawaited(_auth.verifySession());
   }
@@ -101,7 +111,7 @@ class _DolenaeAppState extends State<DolenaeApp> {
     final next = _auth.session?.user.id;
     if (next == _activeUserId) return;
     _activeUserId = next;
-    _saved.setUserId(next);
+    unawaited(_saved.setUserId(next));
     unawaited(_plan.setUserId(next));
   }
 
@@ -121,6 +131,8 @@ class _DolenaeAppState extends State<DolenaeApp> {
     _routes.dispose();
     _plan.dispose();
     _checklist.dispose();
+    _weather.dispose();
+    _appUpdate.dispose();
     widget.dependencies.database.close();
     super.dispose();
   }
@@ -141,12 +153,17 @@ class _DolenaeAppState extends State<DolenaeApp> {
         ChangeNotifierProvider.value(value: _routes),
         ChangeNotifierProvider.value(value: _plan),
         ChangeNotifierProvider.value(value: _checklist),
+        ChangeNotifierProvider.value(value: _weather),
+        ChangeNotifierProvider.value(value: _appUpdate),
       ],
-      child: MaterialApp.router(
-        title: 'Dolenae.id',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light(),
-        routerConfig: _router,
+      child: AppUpdateGate(
+        navigatorKey: _navigatorKey,
+        child: MaterialApp.router(
+          title: 'Dolenae.id',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light(),
+          routerConfig: _router,
+        ),
       ),
     );
   }

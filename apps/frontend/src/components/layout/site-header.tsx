@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { BrandMark } from "~/components/brand-mark";
 import { navItems } from "~/features/landing/data";
+import { SiteHeaderAuth } from "./site-header-auth";
 
 export function SiteHeader() {
   return (
@@ -34,22 +35,10 @@ export function SiteHeader() {
               <Link href="/kontak" className="text-sm text-body">Kontak</Link>
               <Link href="/karier" className="text-sm text-body">Karier</Link>
               <Link href="/privasi-keamanan" className="text-sm text-body">Privasi &amp; Keamanan</Link>
+              <SiteHeaderAuth variant="mobile" />
             </nav>
           </details>
-          <Link
-            href="/auth/login"
-            prefetch={false}
-            className="hidden h-10 items-center px-4 text-sm font-semibold text-primary hover:underline sm:inline-flex"
-          >
-            Masuk
-          </Link>
-          <Link
-            href="/auth/register"
-            prefetch={false}
-            className="inline-flex h-10 items-center rounded-full bg-primary px-5 text-sm font-semibold text-on-primary transition-colors hover:bg-primary-hover"
-          >
-            Daftar
-          </Link>
+          <SiteHeaderAuth variant="desktop" />
         </div>
       </div>
     </header>

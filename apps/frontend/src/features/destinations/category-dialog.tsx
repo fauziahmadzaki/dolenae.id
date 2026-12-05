@@ -10,6 +10,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "~/components/ui/dialog";
+import { extractUnauthorizedToken } from "~/features/auth/utils/session-query";
 import { Input } from "~/components/ui/input";
 import { ApiError } from "~/lib/api/types";
 import type { Category, CategoryType } from "~/types/domain";
@@ -29,7 +30,7 @@ interface CategoryDialogProps {
   token: string;
   onClose: () => void;
   onSaved: (message: string) => void;
-  onUnauthorized: () => void;
+  onUnauthorized: (failedToken?: string) => void;
 }
 
 const message = (error: unknown) =>
@@ -54,20 +55,27 @@ export function CategoryDialog({
   });
 
   const mutation = useMutation({
-    mutationFn: async (values?: CategoryForm) => {
-      if (mode.kind === "delete")
-        return categoriesApi.remove(category!.id, token);
-      if (!values) return;
+    mutationFn: async (vars: {
+      values?: CategoryForm;
+      requestToken: string;
+    }) => {
+      if (!vars.requestToken) {
+        throw new Error("Sesi berakhir. Silakan masuk kembali.");
+      }
+      if (mode.kind === "delete") {
+        return categoriesApi.remove(category!.id, vars.requestToken);
+      }
+      if (!vars.values) return;
       const payload = {
-        name: values.name,
-        slug: values.slug.trim() || undefined,
-        type: values.type,
-        icon: values.icon,
-        description: values.description.trim() || null,
+        name: vars.values.name,
+        slug: vars.values.slug.trim() || undefined,
+        type: vars.values.type,
+        icon: vars.values.icon,
+        description: vars.values.description.trim() || null,
       };
       return mode.kind === "create"
-        ? categoriesApi.create(payload, token)
-        : categoriesApi.update(category!.id, payload, token);
+        ? categoriesApi.create(payload, vars.requestToken)
+        : categoriesApi.update(category!.id, payload, vars.requestToken);
     },
     onSuccess: () =>
       onSaved(
@@ -77,8 +85,9 @@ export function CategoryDialog({
             ? "Kategori berhasil diperbarui."
             : "Kategori berhasil dihapus.",
       ),
-    onError: (error) => {
-      if (error instanceof ApiError && error.status === 401) onUnauthorized();
+    onError: (error, vars) => {
+      const failedToken = extractUnauthorizedToken(error, vars.requestToken);
+      if (failedToken) onUnauthorized(failedToken);
     },
   });
 
@@ -92,7 +101,7 @@ export function CategoryDialog({
       }
       return;
     }
-    mutation.mutate(parsed.data);
+    mutation.mutate({ values: parsed.data, requestToken: token });
   });
 
   const selectedType = form.watch("type");
@@ -133,7 +142,7 @@ export function CategoryDialog({
             <Button
               className="bg-danger hover:bg-danger/90"
               disabled={mutation.isPending}
-              onClick={() => mutation.mutate(undefined)}
+              onClick={() => mutation.mutate({ requestToken: token })}
             >
               {mutation.isPending ? "Menghapus…" : "Hapus permanen"}
             </Button>

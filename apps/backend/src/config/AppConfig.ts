@@ -9,10 +9,6 @@ export class AppConfig {
   static load(): AppConfig {
     if (AppConfig.cached) return AppConfig.cached;
 
-    if (!process.env.GOOGLE_CLIENT_ID && process.env.AUTH_GOOGLE_ID) {
-      process.env.GOOGLE_CLIENT_ID = process.env.AUTH_GOOGLE_ID;
-    }
-
     const parsed = envSchema.safeParse(process.env);
     if (!parsed.success) {
       AppConfig.fail(
@@ -24,6 +20,51 @@ export class AppConfig {
     }
 
     const env = parsed.data;
+    const isVercel = Boolean(process.env.VERCEL);
+    const storageIssues: string[] = [];
+
+    if (isVercel && env.STORAGE_DRIVER === "local") {
+      storageIssues.push(
+        "STORAGE_DRIVER=local tidak didukung di Vercel karena filesystem bersifat read-only.",
+      );
+    }
+
+    if (env.STORAGE_DRIVER === "vercel-blob" && (env.NODE_ENV === "production" || isVercel)) {
+      if (!env.BLOB_READ_WRITE_TOKEN.trim()) {
+        storageIssues.push("BLOB_READ_WRITE_TOKEN wajib diisi untuk vercel-blob.");
+      }
+      const rawBase = env.BLOB_PUBLIC_BASE_URL.trim();
+      let validBase = false;
+      if (rawBase) {
+        try {
+          const parsedBase = new URL(rawBase);
+          validBase =
+            parsedBase.protocol === "https:" &&
+            parsedBase.username === "" &&
+            parsedBase.password === "" &&
+            parsedBase.port === "" &&
+            (parsedBase.pathname === "/" || parsedBase.pathname === "") &&
+            parsedBase.search === "" &&
+            parsedBase.hash === "" &&
+            /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.public\.blob\.vercel-storage\.com$/.test(
+              parsedBase.hostname,
+            ) &&
+            (rawBase === parsedBase.origin || rawBase === `${parsedBase.origin}/`);
+        } catch {
+          validBase = false;
+        }
+      }
+      if (!validBase) {
+        storageIssues.push(
+          "BLOB_PUBLIC_BASE_URL wajib berupa origin HTTPS kanonis store publik Vercel Blob tanpa kredensial, port, path, query, atau fragmen.",
+        );
+      }
+    }
+
+    if (storageIssues.length > 0) {
+      AppConfig.fail("Invalid storage environment:", storageIssues);
+    }
+
     if (env.NODE_ENV === "production") {
       const issues: string[] = [];
       if (
@@ -56,13 +97,83 @@ export class AppConfig {
       );
     }
 
+    const mobileIssues: string[] = [];
+    if (env.MOBILE_ANDROID_MIN_SUPPORTED_BUILD > env.MOBILE_ANDROID_LATEST_BUILD) {
+      mobileIssues.push(
+        "MOBILE_ANDROID_MIN_SUPPORTED_BUILD tidak boleh lebih besar dari MOBILE_ANDROID_LATEST_BUILD.",
+      );
+    }
+    if (
+      env.MOBILE_ANDROID_DOWNLOAD_URL &&
+      !AppConfig.isStrictHttpsUrl(env.MOBILE_ANDROID_DOWNLOAD_URL)
+    ) {
+      mobileIssues.push(
+        "MOBILE_ANDROID_DOWNLOAD_URL harus berupa URL https:// yang valid tanpa kredensial atau spasi.",
+      );
+    }
+    if (mobileIssues.length > 0) {
+      AppConfig.fail("Invalid mobile version environment:", mobileIssues);
+    }
+
     AppConfig.cached = new AppConfig(env);
     return AppConfig.cached;
+  }
+
+  static isStrictHttpsUrl(raw: string): boolean {
+    if (
+      !raw ||
+      raw !== raw.trim() ||
+      /[\s\u0000-\u001f\u007f\\]/.test(raw)
+    ) {
+      return false;
+    }
+    const authorityMatch = /^https:\/\/([^/?#]+)/i.exec(raw);
+    if (!authorityMatch) {
+      return false;
+    }
+    const authority = authorityMatch[1];
+    if (!authority || authority.includes("@")) {
+      return false;
+    }
+    const portMatch = /^(?:\[[^\]]+\]|[^:]+):(.*)$/.exec(authority);
+    if (portMatch) {
+      const portStr = portMatch[1];
+      if (!portStr || !/^[1-9]\d{0,4}$/.test(portStr)) {
+        return false;
+      }
+      const portNum = Number(portStr);
+      if (portNum < 1 || portNum > 65535) {
+        return false;
+      }
+    }
+    try {
+      const parsed = new URL(raw);
+      if (
+        parsed.protocol !== "https:" ||
+        parsed.hostname.length === 0 ||
+        parsed.username !== "" ||
+        parsed.password !== ""
+      ) {
+        return false;
+      }
+      if (parsed.port !== "") {
+        const parsedPort = Number(parsed.port);
+        if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+          return false;
+        }
+      }
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private static fail(message: string, issues: string[]): never {
     console.error(message);
     for (const issue of issues) console.error(`  - ${issue}`);
+    if (process.env.VERCEL || process.env.VITEST) {
+      throw new Error(`${message} ${issues.join("; ")}`);
+    }
     process.exit(1);
   }
 
@@ -116,8 +227,19 @@ export class AppConfig {
     return this.env.MAIL_REPLY_TO;
   }
 
+  get googleClientIds(): string[] {
+    const seen = new Set<string>();
+    for (const raw of [this.env.GOOGLE_CLIENT_ID, this.env.AUTH_GOOGLE_ID]) {
+      for (const part of raw.split(",")) {
+        const trimmed = part.trim();
+        if (trimmed) seen.add(trimmed);
+      }
+    }
+    return [...seen];
+  }
+
   get googleClientId(): string {
-    return this.env.GOOGLE_CLIENT_ID;
+    return this.googleClientIds[0] ?? "";
   }
 
   get storageDriver(): Env["STORAGE_DRIVER"] {
@@ -130,6 +252,14 @@ export class AppConfig {
 
   get publicApiUrl(): string {
     return this.env.PUBLIC_API_URL;
+  }
+
+  get blobReadWriteToken(): string {
+    return this.env.BLOB_READ_WRITE_TOKEN;
+  }
+
+  get blobPublicBaseUrl(): string {
+    return this.env.BLOB_PUBLIC_BASE_URL.trim().replace(/\/$/, "");
   }
 
   get s3Endpoint(): string {
@@ -168,6 +298,14 @@ export class AppConfig {
     return this.env.GEMINI_API_KEY;
   }
 
+  get googlePlacesApiKey(): string {
+    return this.env.GOOGLE_PLACES_API_KEY ?? "";
+  }
+
+  get placesTimeoutMs(): number {
+    return this.env.PLACES_TIMEOUT_MS;
+  }
+
   get aiModel(): string {
     return this.env.AI_MODEL;
   }
@@ -194,5 +332,25 @@ export class AppConfig {
 
   get appEncryptionKey(): string {
     return this.env.APP_ENCRYPTION_KEY;
+  }
+
+  get mobileAndroidLatestVersion(): string {
+    return this.env.MOBILE_ANDROID_LATEST_VERSION;
+  }
+
+  get mobileAndroidLatestBuild(): number {
+    return this.env.MOBILE_ANDROID_LATEST_BUILD;
+  }
+
+  get mobileAndroidMinSupportedBuild(): number {
+    return this.env.MOBILE_ANDROID_MIN_SUPPORTED_BUILD;
+  }
+
+  get mobileAndroidDownloadUrl(): string {
+    return this.env.MOBILE_ANDROID_DOWNLOAD_URL;
+  }
+
+  get mobileAndroidReleaseNotes(): string {
+    return this.env.MOBILE_ANDROID_RELEASE_NOTES;
   }
 }

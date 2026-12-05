@@ -20,6 +20,7 @@ export const openApiDocument = {
     { name: "Regions", description: "Indonesian province/regency/district data & reverse geocoding" },
     { name: "Supports", description: "Published-destination travel support discovery" },
     { name: "Routes", description: "Route builder: track nodes, segments, trails and elevation profiles" },
+    { name: "Plans", description: "Per-account saved trip plans with itinerary, briefing, sources, and checklist" },
     { name: "AI", description: "Grounded AI itineraries with retrieval + general-knowledge briefing" },
   ],
   components: {
@@ -60,6 +61,29 @@ export const openApiDocument = {
           uptimeSeconds: { type: "integer", example: 42 },
           db: { type: "string", enum: ["connected", "down"] },
           timestamp: { type: "string", format: "date-time" },
+        },
+      },
+      AppVersionInfo: {
+        type: "object",
+        required: [
+          "platform",
+          "latestVersion",
+          "latestBuild",
+          "minSupportedBuild",
+          "downloadUrl",
+          "releaseNotes",
+          "updateAvailable",
+          "forceUpdate",
+        ],
+        properties: {
+          platform: { type: "string", enum: ["android", "ios"] },
+          latestVersion: { type: "string", example: "0.1.1" },
+          latestBuild: { type: "integer", example: 2 },
+          minSupportedBuild: { type: "integer", example: 1 },
+          downloadUrl: { type: ["string", "null"], format: "uri" },
+          releaseNotes: { type: ["string", "null"] },
+          updateAvailable: { type: "boolean" },
+          forceUpdate: { type: "boolean" },
         },
       },
       AuthUser: {
@@ -136,11 +160,51 @@ export const openApiDocument = {
           elevationMeters: { type: ["integer", "null"] },
           images: { type: "array", items: { type: "string" } },
           guideRequired: { type: "boolean" },
+          simaksi: { $ref: "#/components/schemas/DestinationSimaksi" },
           status: { type: "string", enum: ["draft", "published", "archived"] },
           verified: { type: "boolean" },
           categoryIds: { type: "array", items: { type: "string", format: "uuid" } },
           createdAt: { type: "string", format: "date-time" },
           updatedAt: { type: "string", format: "date-time" },
+        },
+      },
+      DestinationSimaksi: {
+        type: "object",
+        required: ["required", "requirements"],
+        properties: {
+          required: { type: "boolean" },
+          url: { type: ["string", "null"], format: "uri" },
+          provider: { type: ["string", "null"] },
+          feeWeekday: { type: ["integer", "null"] },
+          feeWeekend: { type: ["integer", "null"] },
+          quotaInfo: { type: ["string", "null"] },
+          requirements: { type: "array", items: { type: "string" } },
+          notes: { type: ["string", "null"] },
+          verifiedAt: { type: ["string", "null"], format: "date-time" },
+        },
+      },
+      SimaksiExtractionResult: {
+        type: "object",
+        required: ["extracted", "confidence", "warnings", "model", "latencyMs"],
+        properties: {
+          extracted: {
+            type: "object",
+            required: ["required", "requirements"],
+            properties: {
+              required: { type: "boolean" },
+              url: { type: ["string", "null"], format: "uri" },
+              provider: { type: ["string", "null"] },
+              feeWeekday: { type: ["integer", "null"] },
+              feeWeekend: { type: ["integer", "null"] },
+              quotaInfo: { type: ["string", "null"] },
+              requirements: { type: "array", items: { type: "string" } },
+              notes: { type: ["string", "null"] },
+            },
+          },
+          confidence: { type: "string", enum: ["high", "medium", "low"] },
+          warnings: { type: "array", items: { type: "string" } },
+          model: { type: "string" },
+          latencyMs: { type: "integer" },
         },
       },
       PagedContents: {
@@ -401,6 +465,205 @@ export const openApiDocument = {
           hasPrev: { type: "boolean" },
         },
       },
+      TripPlanBriefing: {
+        type: "object",
+        properties: {
+          grounded: { type: "array", maxItems: 30, items: { type: "string", maxLength: 600 } },
+          general: { type: "array", maxItems: 30, items: { type: "string", maxLength: 600 } },
+          warnings: { type: "array", maxItems: 30, items: { type: "string", maxLength: 600 } },
+        },
+      },
+      TripPlanDayItem: {
+        type: "object",
+        required: ["destinationName", "activity"],
+        properties: {
+          destinationId: { type: ["string", "null"], maxLength: 80 },
+          destinationName: { type: "string", minLength: 1, maxLength: 160 },
+          routeId: { type: ["string", "null"], maxLength: 80 },
+          supportIds: { type: "array", maxItems: 20, items: { type: "string", minLength: 1, maxLength: 80 } },
+          activity: { type: "string", minLength: 1, maxLength: 200 },
+          startTime: { type: "string", maxLength: 20 },
+          costEstimate: { type: "string", maxLength: 80 },
+          notes: { type: "string", maxLength: 800 },
+        },
+      },
+      TripPlanDay: {
+        type: "object",
+        required: ["day", "title", "items"],
+        properties: {
+          day: { type: "integer", minimum: 1, maximum: 30 },
+          title: { type: "string", minLength: 1, maxLength: 160 },
+          items: { type: "array", maxItems: 20, items: { $ref: "#/components/schemas/TripPlanDayItem" } },
+        },
+      },
+      TripPlanSource: {
+        type: "object",
+        required: ["type", "id", "label"],
+        properties: {
+          type: { type: "string", enum: ["destination", "route", "support"] },
+          id: { type: "string", minLength: 1, maxLength: 80 },
+          label: { type: "string", minLength: 1, maxLength: 160 },
+        },
+      },
+      TripPlanChecklistItem: {
+        type: "object",
+        required: ["name", "category"],
+        properties: {
+          id: { type: "string", minLength: 1, maxLength: 80 },
+          name: { type: "string", minLength: 1, maxLength: 160 },
+          category: { type: "string", enum: ["perlengkapan", "kesehatan", "konservasi", "administrasi", "biaya"] },
+          isRequired: { type: "boolean", default: true },
+          isCompleted: { type: "boolean" },
+          isOwned: { type: "boolean" },
+          estimatedCost: { type: ["integer", "null"], minimum: 0, maximum: 1000000000 },
+          note: { type: "string", maxLength: 300 },
+          alternativeGroup: { type: "string", maxLength: 80 },
+        },
+      },
+      TripPlan: {
+        type: "object",
+        required: [
+          "id",
+          "userId",
+          "clientId",
+          "title",
+          "startDate",
+          "endDate",
+          "peopleCount",
+          "totalBudget",
+          "originProvince",
+          "note",
+          "summary",
+          "engine",
+          "notice",
+          "aiWarning",
+          "destinationIds",
+          "briefing",
+          "days",
+          "sources",
+          "checklist",
+          "createdAt",
+          "updatedAt",
+        ],
+        properties: {
+          id: { type: "string", format: "uuid" },
+          userId: { type: "string", format: "uuid" },
+          clientId: { type: ["string", "null"], maxLength: 120 },
+          title: { type: "string", maxLength: 160 },
+          startDate: { type: "string", format: "date", example: "2026-07-10" },
+          endDate: { type: "string", format: "date", example: "2026-07-12" },
+          peopleCount: { type: "integer", minimum: 1, maximum: 30 },
+          totalBudget: { type: "integer", minimum: 0 },
+          originProvince: { type: "string" },
+          note: { type: "string" },
+          summary: { type: "string" },
+          engine: { type: "string", enum: ["draft", "gemini", "deterministic"] },
+          notice: { type: ["string", "null"] },
+          aiWarning: { type: ["string", "null"] },
+          destinationIds: { type: "array", items: { type: "string" } },
+          briefing: { $ref: "#/components/schemas/TripPlanBriefing" },
+          days: { type: "array", items: { $ref: "#/components/schemas/TripPlanDay" } },
+          sources: { type: "array", items: { $ref: "#/components/schemas/TripPlanSource" } },
+          checklist: { type: "array", items: { $ref: "#/components/schemas/TripPlanChecklistItem" } },
+          createdAt: { type: "string", format: "date-time" },
+          updatedAt: { type: "string", format: "date-time" },
+        },
+      },
+      CreateTripPlanRequest: {
+        type: "object",
+        required: ["title", "startDate", "endDate"],
+        properties: {
+          clientId: { type: "string", minLength: 1, maxLength: 120 },
+          title: { type: "string", minLength: 1, maxLength: 160 },
+          startDate: { type: "string", format: "date", example: "2026-07-10" },
+          endDate: { type: "string", format: "date", example: "2026-07-12" },
+          peopleCount: { type: "integer", minimum: 1, maximum: 30, default: 1 },
+          totalBudget: { type: "integer", minimum: 0, maximum: 1000000000, default: 0 },
+          originProvince: { type: "string", maxLength: 100, default: "" },
+          note: { type: "string", maxLength: 1000, default: "" },
+          summary: { type: "string", maxLength: 2000, default: "" },
+          engine: {
+            type: "string",
+            enum: ["draft", "gemini", "deterministic"],
+            default: "draft",
+          },
+          notice: { type: ["string", "null"], maxLength: 600 },
+          aiWarning: { type: ["string", "null"], maxLength: 600 },
+          destinationIds: {
+            type: "array",
+            maxItems: 20,
+            items: { type: "string", minLength: 1, maxLength: 80 },
+            default: [],
+          },
+          briefing: { $ref: "#/components/schemas/TripPlanBriefing" },
+          days: { type: "array", maxItems: 30, items: { $ref: "#/components/schemas/TripPlanDay" }, default: [] },
+          sources: { type: "array", maxItems: 50, items: { $ref: "#/components/schemas/TripPlanSource" }, default: [] },
+          checklist: { type: "array", maxItems: 100, items: { $ref: "#/components/schemas/TripPlanChecklistItem" }, default: [] },
+        },
+      },
+      UpdateTripPlanRequest: {
+        type: "object",
+        minProperties: 1,
+        anyOf: [
+          { required: ["title"] },
+          { required: ["startDate"] },
+          { required: ["endDate"] },
+          { required: ["peopleCount"] },
+          { required: ["totalBudget"] },
+          { required: ["originProvince"] },
+          { required: ["note"] },
+          { required: ["summary"] },
+          { required: ["engine"] },
+          { required: ["notice"] },
+          { required: ["aiWarning"] },
+          { required: ["destinationIds"] },
+          { required: ["briefing"] },
+          { required: ["days"] },
+          { required: ["sources"] },
+          { required: ["checklist"] },
+        ],
+        properties: {
+          title: { type: "string", minLength: 1, maxLength: 160 },
+          startDate: { type: "string", format: "date", example: "2026-07-10" },
+          endDate: { type: "string", format: "date", example: "2026-07-12" },
+          peopleCount: { type: "integer", minimum: 1, maximum: 30 },
+          totalBudget: { type: "integer", minimum: 0, maximum: 1000000000 },
+          originProvince: { type: "string", maxLength: 100 },
+          note: { type: "string", maxLength: 1000 },
+          summary: { type: "string", maxLength: 2000 },
+          engine: { type: "string", enum: ["draft", "gemini", "deterministic"] },
+          notice: { type: ["string", "null"], maxLength: 600 },
+          aiWarning: { type: ["string", "null"], maxLength: 600 },
+          destinationIds: {
+            type: "array",
+            maxItems: 20,
+            items: { type: "string", minLength: 1, maxLength: 80 },
+          },
+          briefing: { $ref: "#/components/schemas/TripPlanBriefing" },
+          days: { type: "array", maxItems: 30, items: { $ref: "#/components/schemas/TripPlanDay" } },
+          sources: { type: "array", maxItems: 50, items: { $ref: "#/components/schemas/TripPlanSource" } },
+          checklist: { type: "array", maxItems: 100, items: { $ref: "#/components/schemas/TripPlanChecklistItem" } },
+        },
+      },
+      TripPlanResponse: {
+        type: "object",
+        required: ["success", "data"],
+        properties: {
+          success: { type: "boolean", enum: [true] },
+          data: { $ref: "#/components/schemas/TripPlan" },
+        },
+      },
+      TripPlanListResponse: {
+        type: "object",
+        required: ["success", "data"],
+        properties: {
+          success: { type: "boolean", enum: [true] },
+          data: {
+            type: "array",
+            items: { $ref: "#/components/schemas/TripPlan" },
+          },
+        },
+      },
     },
   },
   paths: {
@@ -595,6 +858,65 @@ export const openApiDocument = {
                     data: { $ref: "#/components/schemas/HealthResponse" },
                   },
                 },
+              },
+            },
+          },
+        },
+      },
+    },
+    "/api/app-version": {
+      get: {
+        tags: ["Meta"],
+        summary: "Mobile app version metadata",
+        description: "Returns latest mobile app version, build number, and update flags.",
+        security: [],
+        parameters: [
+          {
+            name: "platform",
+            in: "query",
+            required: false,
+            schema: { type: "string", enum: ["android", "ios"], default: "android" },
+          },
+          {
+            name: "currentBuild",
+            in: "query",
+            required: false,
+            schema: { type: "integer", minimum: 1, maximum: 999999999 },
+          },
+          {
+            name: "currentVersion",
+            in: "query",
+            required: false,
+            schema: { type: "string", pattern: "^\\d+\\.\\d+\\.\\d+$" },
+          },
+        ],
+        responses: {
+          "200": {
+            description: "Version metadata",
+            headers: {
+              "Cache-Control": {
+                description: "Disables caching of version metadata",
+                schema: { type: "string", example: "no-store" },
+              },
+            },
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["success", "data"],
+                  properties: {
+                    success: { type: "boolean", enum: [true] },
+                    data: { $ref: "#/components/schemas/AppVersionInfo" },
+                  },
+                },
+              },
+            },
+          },
+          "422": {
+            description: "Invalid query parameters",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/ApiError" },
               },
             },
           },
@@ -1539,6 +1861,9 @@ export const openApiDocument = {
                   budgetPerPerson: { type: "integer", minimum: 0 },
                   needsAccommodation: { type: "boolean" },
                   needsTransport: { type: "boolean" },
+                  peopleCount: { type: "integer", minimum: 1, maximum: 30 },
+                  startDate: { type: "string", format: "date" },
+                  planTitle: { type: "string", maxLength: 120 },
                   note: { type: "string", maxLength: 500 },
                   refresh: { type: "boolean" },
                 },
@@ -1551,6 +1876,190 @@ export const openApiDocument = {
           "401": { description: "Missing token" },
           "429": { description: "Daily AI quota exceeded" },
           "422": { description: "Validation error" },
+        },
+      },
+    },
+    "/api/plans": {
+      get: {
+        tags: ["Plans"],
+        summary: "List signed-in user's saved trip plans",
+        security: [{ bearerAuth: [] }],
+        responses: {
+          "200": {
+            description: "Saved trip plans",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/TripPlanListResponse" },
+              },
+            },
+          },
+          "401": { description: "Missing token" },
+        },
+      },
+      post: {
+        tags: ["Plans"],
+        summary: "Create a saved trip plan for the signed-in user",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/CreateTripPlanRequest" },
+            },
+          },
+        },
+        responses: {
+          "200": {
+            description: "Idempotent replay for an existing clientId",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/TripPlanResponse" },
+              },
+            },
+          },
+          "201": {
+            description: "Trip plan created",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/TripPlanResponse" },
+              },
+            },
+          },
+          "401": { description: "Missing token" },
+          "409": { description: "Plan clientId already deleted (tombstone)" },
+          "422": { description: "Validation error" },
+        },
+      },
+    },
+    "/api/admin/ai/extract-simaksi": {
+      post: {
+        tags: ["AI"],
+        summary: "Extract structured SIMAKSI info from uploaded PDF/image/text or raw text via Gemini (admin)",
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "multipart/form-data": {
+              schema: {
+                type: "object",
+                properties: {
+                  file: { type: "string", format: "binary" },
+                  text: { type: "string", maxLength: 25000 },
+                  destinationName: { type: "string", maxLength: 120 },
+                },
+              },
+            },
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  text: { type: "string", maxLength: 25000 },
+                  destinationName: { type: "string", maxLength: 120 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": {
+            description: "Extracted SIMAKSI draft (not persisted to DB)",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    success: { type: "boolean", enum: [true] },
+                    data: { $ref: "#/components/schemas/SimaksiExtractionResult" },
+                  },
+                },
+              },
+            },
+          },
+          "401": { description: "Missing token" },
+          "403": { description: "Admin role required" },
+          "422": { description: "Validation or upload error" },
+          "429": { description: "Rate limited" },
+        },
+      },
+    },
+    "/api/plans/client/{clientId}": {
+      delete: {
+        tags: ["Plans"],
+        summary: "Tombstone a clientId and delete any matching trip plan owned by the signed-in user",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "clientId", in: "path", required: true, schema: { type: "string", minLength: 1, maxLength: 120 } },
+        ],
+        responses: {
+          "200": { description: "Client ID tombstoned and matching plan deleted" },
+          "401": { description: "Missing token" },
+          "422": { description: "Validation error" },
+        },
+      },
+    },
+    "/api/plans/{id}": {
+      get: {
+        tags: ["Plans"],
+        summary: "Get one saved trip plan owned by the signed-in user",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          "200": {
+            description: "Trip plan detail",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/TripPlanResponse" },
+              },
+            },
+          },
+          "401": { description: "Missing token" },
+          "404": { description: "Trip plan not found" },
+          "422": { description: "Invalid UUID" },
+        },
+      },
+      patch: {
+        tags: ["Plans"],
+        summary: "Update a saved trip plan owned by the signed-in user",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: { $ref: "#/components/schemas/UpdateTripPlanRequest" },
+            },
+          },
+        },
+        responses: {
+          "200": {
+            description: "Trip plan updated",
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/TripPlanResponse" },
+              },
+            },
+          },
+          "401": { description: "Missing token" },
+          "404": { description: "Trip plan not found" },
+          "422": { description: "Validation error" },
+        },
+      },
+      delete: {
+        tags: ["Plans"],
+        summary: "Delete a saved trip plan owned by the signed-in user",
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          "200": { description: "Trip plan deleted" },
+          "401": { description: "Missing token" },
+          "404": { description: "Trip plan not found" },
+          "422": { description: "Invalid UUID" },
         },
       },
     },

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import 'package:dolenae_mobile/src/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:dolenae_mobile/src/features/settings/presentation/controllers/settings_controller.dart';
 import 'package:dolenae_mobile/src/app/theme/app_colors.dart';
 import 'package:dolenae_mobile/src/app/theme/app_spacing.dart';
@@ -35,7 +36,9 @@ class SettingsAccountScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final user = context.watch<AuthController?>()?.user;
     final settings = context.watch<SettingsController>().settings;
+    final isGoogle = user?.isGoogleAccount == true;
 
     return SettingsScaffold(
       title: 'Akun',
@@ -48,10 +51,11 @@ class SettingsAccountScreen extends StatelessWidget {
       children: [
         SettingsSummaryCard(
           rows: [
-            (label: 'Nama', value: settings.accountName),
-            (label: 'Email', value: settings.accountEmail),
-            (label: 'Peran', value: settings.accountRole),
-            (label: 'Bergabung', value: settings.memberSince),
+            (label: 'Nama', value: user?.name ?? '-'),
+            (label: 'Email', value: user?.email ?? '-'),
+            (label: 'Peran', value: user?.roleLabel ?? '-'),
+            (label: 'Metode masuk', value: user?.authMethodLabel ?? '-'),
+            (label: 'Bergabung', value: user?.memberSinceLabel ?? '-'),
           ],
         ),
         const SizedBox(height: AppSpacing.s5),
@@ -61,7 +65,7 @@ class SettingsAccountScreen extends StatelessWidget {
             SettingsRowTile(
               label: 'Kata sandi',
               icon: AppIcons.lock,
-              value: 'Diperbarui 3 bulan lalu',
+              value: isGoogle ? 'Atur via reset' : 'Atur sandi',
               onTap:
                   onChangePassword ??
                   () => context.push('/auth/change-password'),
@@ -69,7 +73,11 @@ class SettingsAccountScreen extends StatelessWidget {
             SettingsRowTile(
               label: 'Perangkat aktif',
               icon: AppIcons.smartphone,
-              value: '${settings.activeDevices.length} perangkat',
+              value: settings.activeDevices.isNotEmpty
+                  ? '${settings.activeDevices.length} perangkat'
+                  : user != null
+                  ? 'Perangkat ini'
+                  : '-',
               onTap: onOpenDevices,
             ),
           ],

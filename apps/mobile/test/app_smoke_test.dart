@@ -200,11 +200,11 @@ void main() {
       expect(find.text('Gunung Bromo'), findsOneWidget);
       expect(find.text('Gunung Prau'), findsOneWidget);
       expect(find.text('Gunung Papandayan'), findsOneWidget);
-      expect(find.text('Tambahkan 2 destinasi'), findsOneWidget);
+      expect(find.byType(FilledButton), findsOneWidget);
       // Tap unselected destination to toggle
       await tester.tap(find.text('Gunung Papandayan'));
       await tester.pump();
-      expect(find.text('Tambahkan 3 destinasi'), findsOneWidget);
+      expect(find.text('Tambahkan 1 destinasi'), findsOneWidget);
     },
   );
 
@@ -297,8 +297,8 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(wrapScreen(const ProfileScreen()));
     expect(find.text('Profil'), findsWidgets);
-    expect(find.text('Dimas'), findsOneWidget);
-    expect(find.text('dimas@dolenae.id'), findsOneWidget);
+    expect(find.text('Pengguna'), findsOneWidget);
+    expect(find.text('-'), findsOneWidget);
     expect(find.text('Wisatawan'), findsOneWidget);
     expect(find.text('Tersimpan'), findsOneWidget);
     // Stat, BottomNav, dan menu memakai label "Rencana".
@@ -322,7 +322,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final stores = TestStores();
     await stores.plan.load();
-    stores.saved.toggleSavedDestination(stores.destinations.items.first);
+    await stores.saved.toggleSavedDestination(stores.destinations.items.first);
 
     await tester.pumpWidget(wrapScreen(const ProfileScreen(), store: stores));
     await tester.pumpAndSettle();
@@ -341,7 +341,11 @@ void main() {
 
     expectStat('Tersimpan', stores.saved.savedDestinations.length);
     expectStat('Rencana', stores.plan.plans.length);
-    expectStat('Checklist', stores.checklist.items.length);
+    expectStat('Checklist', stores.plan.readyChecklistCount);
+
+    await stores.plan.markAllChecklistReady(stores.plan.plans.first.id);
+    await tester.pumpAndSettle();
+    expectStat('Checklist', 1);
   });
 
   testWidgets('Profil memuat rencana saat halaman dibuka langsung', (

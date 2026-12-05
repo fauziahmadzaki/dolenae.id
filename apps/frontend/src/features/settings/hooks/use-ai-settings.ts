@@ -1,21 +1,19 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useAuthStore } from "~/features/auth/hooks/auth-store";
+import {
+  bindMutationRequestToken,
+  buildScopedQueryKey,
+  type TokenBoundVariables,
+} from "~/features/auth/utils/session-query";
 import { aiSettingsApi } from "../api/ai-settings";
 
-/**
- * Resolve the bearer token at request time. Reading from the store avoids a
- * stale `null` captured before the auth session is hydrated.
- */
-const resolveToken = (token: string | null | undefined) =>
-  token ?? useAuthStore.getState().token ?? undefined;
-
 export function useAiSettings(token: string | null | undefined, enabled: boolean) {
+  const requestToken = token?.trim() || undefined;
   return useQuery({
-    queryKey: ["admin", "ai-settings"],
-    queryFn: () => aiSettingsApi.get(resolveToken(token)),
-    enabled,
+    queryKey: buildScopedQueryKey(["admin", "ai-settings"], requestToken),
+    queryFn: () => aiSettingsApi.get(requestToken),
+    enabled: enabled && Boolean(requestToken),
     retry: false,
   });
 }
@@ -25,25 +23,47 @@ export function useUpdateAiSettings(
   onSaved: () => void,
 ) {
   const cache = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { apiKey?: string; model?: string }) =>
-      aiSettingsApi.update(resolveToken(token), body),
+  const mutation = useMutation({
+    mutationFn: ({
+      input,
+      requestToken,
+    }: TokenBoundVariables<{ apiKey?: string; model?: string }>) => {
+      if (!requestToken) {
+        throw new Error("Sesi berakhir. Silakan masuk kembali.");
+      }
+      return aiSettingsApi.update(requestToken, input);
+    },
     onSuccess: () => {
       cache.invalidateQueries({ queryKey: ["admin", "ai-settings"] });
       onSaved();
     },
   });
+  return bindMutationRequestToken(mutation, token);
 }
 
 export function useGeminiModels(token: string | null | undefined) {
-  return useMutation({
-    mutationFn: () => aiSettingsApi.models(resolveToken(token)),
+  const mutation = useMutation({
+    mutationFn: ({ requestToken }: TokenBoundVariables<void>) => {
+      if (!requestToken) {
+        throw new Error("Sesi berakhir. Silakan masuk kembali.");
+      }
+      return aiSettingsApi.models(requestToken);
+    },
   });
+  return bindMutationRequestToken(mutation, token);
 }
 
 export function useTestAi(token: string | null | undefined) {
-  return useMutation({
-    mutationFn: (prompt?: string) =>
-      aiSettingsApi.test(resolveToken(token), prompt),
+  const mutation = useMutation({
+    mutationFn: ({
+      input,
+      requestToken,
+    }: TokenBoundVariables<string | undefined>) => {
+      if (!requestToken) {
+        throw new Error("Sesi berakhir. Silakan masuk kembali.");
+      }
+      return aiSettingsApi.test(requestToken, input);
+    },
   });
+  return bindMutationRequestToken(mutation, token);
 }

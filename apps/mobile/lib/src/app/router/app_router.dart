@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:dolenae_mobile/src/features/auth/presentation/controllers/auth_controller.dart';
@@ -24,8 +25,12 @@ abstract final class AppRouter {
     '/auth/change-password',
   };
 
-  static GoRouter create(AuthController auth) {
+  static GoRouter create(
+    AuthController auth, {
+    GlobalKey<NavigatorState>? navigatorKey,
+  }) {
     return GoRouter(
+      navigatorKey: navigatorKey,
       initialLocation: '/',
       refreshListenable: auth,
       redirect: (context, state) {

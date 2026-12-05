@@ -18,6 +18,7 @@ import type {
 } from "../types/destination";
 import { buildMeta, toPagination, type PaginationQuery } from "../utils/pagination";
 import type { ApiMeta } from "../types/api";
+import type { DestinationGeoTarget } from "../types/weather";
 import { BadRequestError, ConflictError, NotFoundError } from "../utils/errors";
 import { slugify } from "../utils/slug";
 import { categoryService } from "./CategoryService";
@@ -32,9 +33,36 @@ const AMENITY_BY_FACILITY_TYPE: Record<string, string> = {
   warung: "Warung",
   toilet: "Toilet",
   mushola: "Mushola",
+  jeep: "Jeep",
 };
 
 class DestinationService {
+  async listPublishedGeoTargets(): Promise<DestinationGeoTarget[]> {
+    const rows = await destinationRepository.listPublishedGeoTargets();
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      province: row.province ?? "",
+      district: row.district ?? "",
+      latitude: this.toNumber(row.latitude),
+      longitude: this.toNumber(row.longitude),
+    }));
+  }
+
+  async findPublishedGeoTargetsByIds(
+    ids: string[],
+  ): Promise<DestinationGeoTarget[]> {
+    const rows = await destinationRepository.findPublishedGeoTargetsByIds(ids);
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      province: row.province ?? "",
+      district: row.district ?? "",
+      latitude: this.toNumber(row.latitude),
+      longitude: this.toNumber(row.longitude),
+    }));
+  }
+
   private toNumber(value: string | null): number | null {
     return value === null ? null : Number(value);
   }
@@ -43,10 +71,32 @@ class DestinationService {
     return value === null || value === undefined ? null : String(value);
   }
 
+  private normalizeSimaksiRequirements(items?: string[]): string[] {
+    if (!items || items.length === 0) return [];
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const raw of items) {
+      const trimmed = raw.trim();
+      if (!trimmed) continue;
+      const key = trimmed.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push(trimmed);
+    }
+    return result;
+  }
+
+  private toDateOrNull(value: string | null | undefined): Date | null {
+    if (!value) return null;
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+
   private toPublicDestination(
     row: DestinationRow,
     categoryIds: string[],
     categories: PublicCategory[],
+    facilities?: DestinationFacilities,
   ): PublicDestination {
     // Classification is derived from the official category links, so a renamed
     // category is reflected everywhere without duplicated columns.
@@ -87,9 +137,23 @@ class DestinationService {
       elevationMeters: row.elevationMeters,
       images: row.images,
       guideRequired: row.guideRequired,
+      simaksi: {
+        required: row.simaksiRequired ?? false,
+        url: row.simaksiUrl ?? null,
+        provider: row.simaksiProvider ?? null,
+        feeWeekday: row.simaksiFeeWeekday ?? null,
+        feeWeekend: row.simaksiFeeWeekend ?? null,
+        quotaInfo: row.simaksiQuotaInfo ?? null,
+        requirements: row.simaksiRequirements ?? [],
+        notes: row.simaksiNotes ?? null,
+        verifiedAt: row.simaksiVerifiedAt
+          ? row.simaksiVerifiedAt.toISOString()
+          : null,
+      },
       status: row.status,
       verified: row.verified,
       categoryIds,
+      ...(facilities !== undefined ? { facilities } : {}),
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
@@ -126,16 +190,72 @@ class DestinationService {
   }
 
   /** Amenity counts from published facilities; unknown types are skipped. */
-  private async buildFacilities(
-    destinationId: string,
-  ): Promise<DestinationFacilities> {
-    const counts = await facilityRepository.countPublishedTypes(destinationId);
+  private mapFacilityCounts(
+    counts: { type: string; total: number }[],
+  ): DestinationFacilities {
     const facilities: DestinationFacilities = {};
     for (const { type, total } of counts) {
       const amenity = AMENITY_BY_FACILITY_TYPE[type];
       if (amenity && total > 0) facilities[amenity] = total;
     }
     return facilities;
+  }
+
+  private async buildFacilities(
+    destinationId: string,
+  ): Promise<DestinationFacilities> {
+    const counts = await facilityRepository.countPublishedTypes(destinationId);
+    return this.mapFacilityCounts(counts);
+  }
+
+  /** Batch-hydrate DestinationRow entries with categories and published facility counts. */
+  async hydratePublicDestinations(
+    rows: DestinationRow[],
+  ): Promise<PublicDestination[]> {
+    if (rows.length === 0) return [];
+    const destinationIds = rows.map((row) => row.id);
+    // One pivot query and one facility-count query for the whole batch.
+    const [links, facilityRows] = await Promise.all([
+      destinationRepository.findCategoryLinks(destinationIds),
+      facilityRepository.countPublishedTypesByDestinations(destinationIds),
+    ]);
+    const linked = new Map<string, string[]>();
+    for (const link of links) {
+      const list = linked.get(link.destinationId) ?? [];
+      list.push(link.categoryId);
+      linked.set(link.destinationId, list);
+    }
+
+    const facilityCountsByDestination = new Map<
+      string,
+      { type: string; total: number }[]
+    >();
+    for (const row of facilityRows) {
+      const list = facilityCountsByDestination.get(row.destinationId) ?? [];
+      list.push({ type: row.type, total: row.total });
+      facilityCountsByDestination.set(row.destinationId, list);
+    }
+
+    // One lookup for every category referenced in this batch.
+    const uniqueCategoryIds = [...new Set(links.map((link) => link.categoryId))];
+    const categoryRows =
+      uniqueCategoryIds.length > 0
+        ? await categoryRepository.findByIds(uniqueCategoryIds)
+        : [];
+    const categoryById = new Map(
+      categoryRows.map((row) => [row.id, categoryService.toPublicCategory(row)]),
+    );
+
+    return rows.map((row) => {
+      const categoryIds = linked.get(row.id) ?? [];
+      const categories = categoryIds
+        .map((categoryId) => categoryById.get(categoryId))
+        .filter((category): category is PublicCategory => Boolean(category));
+      const facilities = this.mapFacilityCounts(
+        facilityCountsByDestination.get(row.id) ?? [],
+      );
+      return this.toPublicDestination(row, categoryIds, categories, facilities);
+    });
   }
 
   async list(
@@ -152,33 +272,8 @@ class DestinationService {
       status: query.status,
       categoryId: query.categoryId,
     });
-    // One pivot query for the whole page, grouped in memory.
-    const links = await destinationRepository.findCategoryLinks(
-      items.map((row) => row.id),
-    );
-    const linked = new Map<string, string[]>();
-    for (const link of links) {
-      const list = linked.get(link.destinationId) ?? [];
-      list.push(link.categoryId);
-      linked.set(link.destinationId, list);
-    }
-
-    // One lookup for every category referenced on this page.
-    const categoryRows = await categoryRepository.findByIds([
-      ...new Set(links.map((link) => link.categoryId)),
-    ]);
-    const categoryById = new Map(
-      categoryRows.map((row) => [row.id, categoryService.toPublicCategory(row)]),
-    );
-
     return {
-      items: items.map((row) => {
-        const categoryIds = linked.get(row.id) ?? [];
-        const categories = categoryIds
-          .map((categoryId) => categoryById.get(categoryId))
-          .filter((category): category is PublicCategory => Boolean(category));
-        return this.toPublicDestination(row, categoryIds, categories);
-      }),
+      items: await this.hydratePublicDestinations(items),
       meta: buildMeta(total, query.page, query.limit),
     };
   }
@@ -214,6 +309,17 @@ class DestinationService {
       elevationMeters: input.elevationMeters ?? null,
       images: input.images ?? [],
       guideRequired: input.guideRequired ?? false,
+      simaksiRequired: input.simaksi?.required ?? false,
+      simaksiUrl: input.simaksi?.url ?? null,
+      simaksiProvider: input.simaksi?.provider ?? null,
+      simaksiFeeWeekday: input.simaksi?.feeWeekday ?? null,
+      simaksiFeeWeekend: input.simaksi?.feeWeekend ?? null,
+      simaksiQuotaInfo: input.simaksi?.quotaInfo ?? null,
+      simaksiRequirements: this.normalizeSimaksiRequirements(
+        input.simaksi?.requirements,
+      ),
+      simaksiNotes: input.simaksi?.notes ?? null,
+      simaksiVerifiedAt: this.toDateOrNull(input.simaksi?.verifiedAt),
       status: input.status ?? "draft",
     });
 
@@ -287,6 +393,87 @@ class DestinationService {
     }
     if (input.images !== undefined) patch.images = input.images;
     if (input.guideRequired !== undefined) patch.guideRequired = input.guideRequired;
+    if (input.simaksi !== undefined) {
+      let simaksiContentChanged = false;
+      if (
+        input.simaksi.required !== undefined &&
+        input.simaksi.required !== (existing.simaksiRequired ?? false)
+      ) {
+        patch.simaksiRequired = input.simaksi.required;
+        simaksiContentChanged = true;
+      }
+      if (
+        input.simaksi.url !== undefined &&
+        input.simaksi.url !== (existing.simaksiUrl ?? null)
+      ) {
+        patch.simaksiUrl = input.simaksi.url;
+        simaksiContentChanged = true;
+      }
+      if (
+        input.simaksi.provider !== undefined &&
+        input.simaksi.provider !== (existing.simaksiProvider ?? null)
+      ) {
+        patch.simaksiProvider = input.simaksi.provider;
+        simaksiContentChanged = true;
+      }
+      if (
+        input.simaksi.feeWeekday !== undefined &&
+        input.simaksi.feeWeekday !== (existing.simaksiFeeWeekday ?? null)
+      ) {
+        patch.simaksiFeeWeekday = input.simaksi.feeWeekday;
+        simaksiContentChanged = true;
+      }
+      if (
+        input.simaksi.feeWeekend !== undefined &&
+        input.simaksi.feeWeekend !== (existing.simaksiFeeWeekend ?? null)
+      ) {
+        patch.simaksiFeeWeekend = input.simaksi.feeWeekend;
+        simaksiContentChanged = true;
+      }
+      if (
+        input.simaksi.quotaInfo !== undefined &&
+        input.simaksi.quotaInfo !== (existing.simaksiQuotaInfo ?? null)
+      ) {
+        patch.simaksiQuotaInfo = input.simaksi.quotaInfo;
+        simaksiContentChanged = true;
+      }
+      if (input.simaksi.requirements !== undefined) {
+        const nextReqs = this.normalizeSimaksiRequirements(
+          input.simaksi.requirements,
+        );
+        const prevReqs = existing.simaksiRequirements ?? [];
+        const sameReqs =
+          nextReqs.length === prevReqs.length &&
+          nextReqs.every((item, idx) => item === prevReqs[idx]);
+        if (!sameReqs) {
+          patch.simaksiRequirements = nextReqs;
+          simaksiContentChanged = true;
+        }
+      }
+      if (
+        input.simaksi.notes !== undefined &&
+        input.simaksi.notes !== (existing.simaksiNotes ?? null)
+      ) {
+        patch.simaksiNotes = input.simaksi.notes;
+        simaksiContentChanged = true;
+      }
+
+      if (simaksiContentChanged) {
+        const incomingVerifiedAt = this.toDateOrNull(input.simaksi.verifiedAt);
+        const existingVerifiedAt = existing.simaksiVerifiedAt ?? null;
+        const isUnchangedOldTimestamp =
+          incomingVerifiedAt !== null &&
+          existingVerifiedAt !== null &&
+          incomingVerifiedAt.getTime() === existingVerifiedAt.getTime();
+        if (input.simaksi.verifiedAt === undefined || isUnchangedOldTimestamp) {
+          patch.simaksiVerifiedAt = null;
+        } else {
+          patch.simaksiVerifiedAt = incomingVerifiedAt;
+        }
+      } else if (input.simaksi.verifiedAt !== undefined) {
+        patch.simaksiVerifiedAt = this.toDateOrNull(input.simaksi.verifiedAt);
+      }
+    }
     if (input.status !== undefined) patch.status = input.status;
 
     const updated = await destinationRepository.update(id, patch);

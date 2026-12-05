@@ -13,7 +13,9 @@ import {
   Plus,
   Rows3,
 } from "lucide-react";
+import { ActiveSearchChip } from "~/components/ui/active-search-chip";
 import { Button } from "~/components/ui/button";
+import { useToast } from "~/components/ui/toaster";
 import {
   DataTable,
   DataTablePagination,
@@ -22,8 +24,15 @@ import {
   type DataTableFilter,
   type SortOption,
 } from "~/components/ui/data-table";
+import { useRegisterShellSearch } from "~/features/admin/components/shell-search-context";
 import { ApiError } from "~/lib/api/types";
+import { PERSISTENT_LOGOUT_WARNING } from "~/features/auth/hooks/auth-store";
 import { useAuth } from "~/features/auth/hooks/use-auth";
+import { runUnauthorizedSessionCleanup } from "~/features/auth/utils/login-flow";
+import {
+  extractUnauthorizedToken,
+  removeScopedSessionQueries,
+} from "~/features/auth/utils/session-query";
 import { useDashboardStats } from "~/features/dashboard/hooks/use-dashboard-stats";
 import { cn } from "~/lib/cn";
 import { createDebug } from "~/lib/debug";
@@ -70,6 +79,7 @@ const message = (error: unknown) =>
 
 export default function DestinationsPage() {
   const auth = useAuth();
+  const { toast } = useToast();
   const router = useRouter();
   const cache = useQueryClient();
 
@@ -77,6 +87,7 @@ export default function DestinationsPage() {
   const [tab, setTab] = useState<Tab>("destinasi");
   const [view, setView] = useState<View>("table");
   const [categoryView, setCategoryView] = useState<View>("table");
+  const [categorySearch, setCategorySearch] = useState("");
   const [difficulty, setDifficulty] = useState("");
   const [status, setStatus] = useState("");
   const [categoryId, setCategoryId] = useState("");
@@ -86,6 +97,24 @@ export default function DestinationsPage() {
 
   const enabled =
     auth.hydrated && !!auth.token && auth.user?.role === "admin";
+
+  useRegisterShellSearch(
+    tab === "destinasi"
+      ? {
+          scopeKey: "admin-destinasi",
+          value: table.search,
+          onChange: table.setSearch,
+          placeholder: "Cari destinasi…",
+          enabled,
+        }
+      : {
+          scopeKey: "admin-kategori",
+          value: categorySearch,
+          onChange: setCategorySearch,
+          placeholder: "Cari kategori…",
+          enabled,
+        },
+  );
 
   const categories = useCategories(enabled);
   const stats = useDashboardStats(6, auth.token, enabled);
@@ -123,17 +152,31 @@ export default function DestinationsPage() {
     if (auth.hydrated && !auth.token) router.replace("/auth/login");
   }, [auth.hydrated, auth.token, router]);
 
+  const invalidateSession = auth.invalidateSession;
+
   useEffect(() => {
-    const unauthorized = [list.error, categories.error].some(
+    const unauthorizedError = [list.error, categories.error].find(
       (error) => error instanceof ApiError && error.status === 401,
     );
-    if (unauthorized) {
-      cache.removeQueries({ queryKey: ["destinations"] });
-      cache.removeQueries({ queryKey: ["categories"] });
-      auth.logout();
-      router.replace("/auth/login");
-    }
-  }, [list.error, categories.error, auth, cache, router]);
+    const failedToken = extractUnauthorizedToken(unauthorizedError);
+    if (!failedToken) return;
+    removeScopedSessionQueries(cache, [["destinations"]], failedToken);
+    let cancelled = false;
+    void runUnauthorizedSessionCleanup({
+      failedToken,
+      invalidateSession,
+      isCancelled: () => cancelled,
+      onPersistentCleanupFailure: () => {
+        toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+      },
+      onInvalidated: () => {
+        router.replace("/auth/login");
+      },
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [list.error, categories.error, invalidateSession, cache, router, toast]);
 
   if (!auth.hydrated || !auth.token) {
     return (
@@ -261,6 +304,7 @@ export default function DestinationsPage() {
     search: table.search,
     onSearchChange: table.setSearch,
     searchPlaceholder: "Cari destinasi",
+    hideSearch: true,
     sort: table.sort,
     onSortChange: table.setSort,
     sortOptions: SORT_OPTIONS,
@@ -445,6 +489,8 @@ export default function DestinationsPage() {
             <CategoriesTable
               categories={categoryList}
               counts={categoryCounts}
+              search={categorySearch}
+              onSearchChange={setCategorySearch}
               isLoading={categories.isPending}
               onCreate={() => setCategoryMode({ kind: "create" })}
               onEdit={(category) => setCategoryMode({ kind: "edit", category })}
@@ -456,16 +502,40 @@ export default function DestinationsPage() {
             <p role="status" className="text-sm text-body">
               Memuat kategori…
             </p>
-          ) : (
-            <CategoriesGrid
-              categories={categoryList}
-              onCreate={() => setCategoryMode({ kind: "create" })}
-              onEdit={(category) => setCategoryMode({ kind: "edit", category })}
-              onDelete={(category) =>
-                setCategoryMode({ kind: "delete", category })
-              }
-            />
-          )}
+          ) : (() => {
+            const q = categorySearch.trim().toLowerCase();
+            const filteredCategories = q
+              ? categoryList.filter(
+                  (category) =>
+                    category.name.toLowerCase().includes(q) ||
+                    category.slug.toLowerCase().includes(q),
+                )
+              : categoryList;
+            return (
+              <>
+                {q && (
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <ActiveSearchChip
+                      query={categorySearch}
+                      onClear={() => setCategorySearch("")}
+                    />
+                    <span className="text-xs font-medium text-body" aria-live="polite">
+                      {filteredCategories.length} kategori
+                    </span>
+                  </div>
+                )}
+                <CategoriesGrid
+                  categories={filteredCategories}
+                  hasSearch={Boolean(q)}
+                  onCreate={() => setCategoryMode({ kind: "create" })}
+                  onEdit={(category) => setCategoryMode({ kind: "edit", category })}
+                  onDelete={(category) =>
+                    setCategoryMode({ kind: "delete", category })
+                  }
+                />
+              </>
+            );
+          })()}
         </section>
       ) : view === "table" ? (
         <section aria-label="Daftar destinasi">
@@ -518,9 +588,18 @@ export default function DestinationsPage() {
           token={auth.token}
           onClose={() => setCategoryMode(null)}
           onSaved={invalidate}
-          onUnauthorized={() => {
-            auth.logout();
-            router.replace("/auth/login");
+          onUnauthorized={async (failedToken) => {
+            removeScopedSessionQueries(cache, [["destinations"]], failedToken);
+            await runUnauthorizedSessionCleanup({
+              failedToken,
+              invalidateSession: auth.invalidateSession,
+              onPersistentCleanupFailure: () => {
+                toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+              },
+              onInvalidated: () => {
+                router.replace("/auth/login");
+              },
+            });
           }}
         />
       )}

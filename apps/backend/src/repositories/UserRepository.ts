@@ -5,6 +5,14 @@ import type { UserStatusFilter } from "../types/auth";
 import type { UpdateUserInput, UserPatch } from "../types/user";
 import type { Pagination } from "../utils/pagination";
 
+export type GoogleUserResolution =
+  | { status: "ok"; user: UserRow }
+  | {
+      status: "conflict";
+      reason: "google_subject_mismatch" | "local_account_exists";
+    }
+  | { status: "missing" };
+
 class UserRepository {
   /** A verified account with no login for this long counts as inactive. */
   private static readonly INACTIVE_AFTER_DAYS = 90;
@@ -92,6 +100,116 @@ class UserRepository {
       .update(users)
       .set({ lastLoginAt: new Date(), updatedAt: new Date() })
       .where(eq(users.id, id));
+  }
+
+  /**
+   * Resolve or atomically create a Google user inside a transaction without
+   * silently linking an existing local account or overwriting another Google
+   * subject bound to the same email.
+   */
+  async findOrCreateGoogleUser(input: {
+    googleId: string;
+    email: string;
+    name: string;
+    avatarUrl: string | null;
+  }): Promise<GoogleUserResolution> {
+    return this.db.transaction(async (tx) => {
+      const [byGoogleId] = await tx
+        .select()
+        .from(users)
+        .where(eq(users.googleId, input.googleId))
+        .limit(1);
+      if (byGoogleId) {
+        const now = new Date();
+        const [updated] = await tx
+          .update(users)
+          .set({ lastLoginAt: now, updatedAt: now })
+          .where(eq(users.id, byGoogleId.id))
+          .returning();
+        return updated ? { status: "ok", user: updated } : { status: "missing" };
+      }
+
+      const [byEmail] = await tx
+        .select()
+        .from(users)
+        .where(eq(users.email, input.email))
+        .limit(1);
+      if (byEmail) {
+        if (byEmail.googleId === input.googleId) {
+          const now = new Date();
+          const [updated] = await tx
+            .update(users)
+            .set({ lastLoginAt: now, updatedAt: now })
+            .where(eq(users.id, byEmail.id))
+            .returning();
+          return updated ? { status: "ok", user: updated } : { status: "missing" };
+        }
+        return {
+          status: "conflict",
+          reason: byEmail.googleId
+            ? "google_subject_mismatch"
+            : "local_account_exists",
+        };
+      }
+
+      const now = new Date();
+      const [inserted] = await tx
+        .insert(users)
+        .values({
+          name: input.name,
+          email: input.email,
+          provider: "google",
+          googleId: input.googleId,
+          avatarUrl: input.avatarUrl,
+          emailVerifiedAt: now,
+          lastLoginAt: now,
+        })
+        .onConflictDoNothing()
+        .returning();
+      if (inserted) {
+        return { status: "ok", user: inserted };
+      }
+
+      const [rereadByGoogleId] = await tx
+        .select()
+        .from(users)
+        .where(eq(users.googleId, input.googleId))
+        .limit(1);
+      if (rereadByGoogleId) {
+        const retryNow = new Date();
+        const [updated] = await tx
+          .update(users)
+          .set({ lastLoginAt: retryNow, updatedAt: retryNow })
+          .where(eq(users.id, rereadByGoogleId.id))
+          .returning();
+        return updated ? { status: "ok", user: updated } : { status: "missing" };
+      }
+
+      const [rereadByEmail] = await tx
+        .select()
+        .from(users)
+        .where(eq(users.email, input.email))
+        .limit(1);
+      if (rereadByEmail) {
+        if (rereadByEmail.googleId === input.googleId) {
+          const retryNow = new Date();
+          const [updated] = await tx
+            .update(users)
+            .set({ lastLoginAt: retryNow, updatedAt: retryNow })
+            .where(eq(users.id, rereadByEmail.id))
+            .returning();
+          return updated ? { status: "ok", user: updated } : { status: "missing" };
+        }
+        return {
+          status: "conflict",
+          reason: rereadByEmail.googleId
+            ? "google_subject_mismatch"
+            : "local_account_exists",
+        };
+      }
+
+      throw new Error("Gagal menyelesaikan akun Google secara atomik");
+    });
   }
 
   async list(

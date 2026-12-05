@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
 
 Color routeStatusColor(String status) {
   switch (status.toLowerCase()) {
@@ -59,6 +60,44 @@ StrokePattern routeStrokePattern({required String status, String? surface}) {
     return StrokePattern.dashed(segments: const [6, 4]);
   }
   return const StrokePattern.solid();
+}
+
+List<gmaps.PatternItem> routeGooglePatterns({
+  required String status,
+  String? surface,
+}) {
+  final st = status.toLowerCase();
+  final sf = surface?.toLowerCase();
+
+  if (st == 'rusak' || st == 'terlarang') {
+    return <gmaps.PatternItem>[gmaps.PatternItem.dot, gmaps.PatternItem.gap(8)];
+  }
+  if (st == 'dalam-perbaikan') {
+    return <gmaps.PatternItem>[
+      gmaps.PatternItem.dash(16),
+      gmaps.PatternItem.gap(8),
+    ];
+  }
+  if (st == 'alternatif') {
+    return <gmaps.PatternItem>[
+      gmaps.PatternItem.dash(20),
+      gmaps.PatternItem.gap(10),
+    ];
+  }
+  if (st == 'terverifikasi' || sf == 'aspal') {
+    return const <gmaps.PatternItem>[];
+  }
+  if (sf == 'setapak') {
+    return <gmaps.PatternItem>[
+      gmaps.PatternItem.dash(12),
+      gmaps.PatternItem.gap(8),
+    ];
+  }
+  return const <gmaps.PatternItem>[];
+}
+
+double nodeMarkerHue(String type) {
+  return HSVColor.fromColor(nodeMarkerColor(type)).hue;
 }
 
 IconData nodeMarkerIcon(String type) {

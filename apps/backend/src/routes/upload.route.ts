@@ -53,7 +53,7 @@ uploadRouter.post(
 
 uploadRouter.delete(
   "/",
-  requireRole("admin", "merchant"),
+  requireRole("admin"),
   validate({ query: deleteUploadQuerySchema }),
   uploadController.remove,
 );

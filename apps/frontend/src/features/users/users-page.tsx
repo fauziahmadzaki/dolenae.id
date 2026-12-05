@@ -13,9 +13,16 @@ import {
   type SortOption,
 } from "~/components/ui/data-table";
 import { useToast } from "~/components/ui/toaster";
+import { useRegisterShellSearch } from "~/features/admin/components/shell-search-context";
 import { ApiError } from "~/lib/api/types";
 import { exportCsv } from "~/lib/export-csv";
+import { PERSISTENT_LOGOUT_WARNING } from "~/features/auth/hooks/auth-store";
 import { useAuth } from "~/features/auth/hooks/use-auth";
+import { runUnauthorizedSessionCleanup } from "~/features/auth/utils/login-flow";
+import {
+  extractUnauthorizedToken,
+  removeScopedSessionQueries,
+} from "~/features/auth/utils/session-query";
 import { useMyFacilities } from "~/features/facilities/hooks/use-facilities";
 import { categoryLabels } from "~/features/facilities/types";
 import { UserDialog } from "./components/user-dialog";
@@ -54,6 +61,14 @@ export default function UsersPage({ merchantOnly = false }: { merchantOnly?: boo
   const enabled =
     auth.hydrated && !!auth.token && auth.user?.role === "admin";
 
+  useRegisterShellSearch({
+    scopeKey: merchantOnly ? "admin-merchant" : "admin-users",
+    value: table.search,
+    onChange: table.setSearch,
+    placeholder: merchantOnly ? "Cari merchant…" : "Cari pengguna…",
+    enabled,
+  });
+
   const list = useUsers(
     { ...table.query, role: merchantOnly ? "merchant" : role, status },
     auth.token,
@@ -69,13 +84,28 @@ export default function UsersPage({ merchantOnly = false }: { merchantOnly?: boo
     if (auth.hydrated && !auth.token) router.replace("/auth/login");
   }, [auth.hydrated, auth.token, router]);
 
+  const invalidateSession = auth.invalidateSession;
+
   useEffect(() => {
-    if (list.error instanceof ApiError && list.error.status === 401) {
-      cache.removeQueries({ queryKey: ["users"] });
-      auth.logout();
-      router.replace("/auth/login");
-    }
-  }, [list.error, auth, cache, router]);
+    const failedToken = extractUnauthorizedToken(list.error);
+    if (!failedToken) return;
+    removeScopedSessionQueries(cache, [["users"]], failedToken);
+    let cancelled = false;
+    void runUnauthorizedSessionCleanup({
+      failedToken,
+      invalidateSession,
+      isCancelled: () => cancelled,
+      onPersistentCleanupFailure: () => {
+        toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+      },
+      onInvalidated: () => {
+        router.replace("/auth/login");
+      },
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [list.error, invalidateSession, cache, router, toast]);
 
   const merchantSummaries = useMemo(() => {
     const map = new Map<string, MerchantSummary>();
@@ -287,6 +317,7 @@ export default function UsersPage({ merchantOnly = false }: { merchantOnly?: boo
         onSearchChange={table.setSearch}
         sortOptions={SORT_OPTIONS}
         searchPlaceholder={`Cari ${itemLabel}`}
+        hideSearch
         itemLabel={itemLabel}
         isLoading={list.isPending}
         isFetching={list.isFetching}
@@ -325,10 +356,18 @@ export default function UsersPage({ merchantOnly = false }: { merchantOnly?: boo
             setMode(null);
             toast({ title: message, variant: "success" });
           }}
-          onUnauthorized={() => {
-            cache.removeQueries({ queryKey: ["users"] });
-            auth.logout();
-            router.replace("/auth/login");
+          onUnauthorized={async (failedToken) => {
+            removeScopedSessionQueries(cache, [["users"]], failedToken);
+            await runUnauthorizedSessionCleanup({
+              failedToken,
+              invalidateSession: auth.invalidateSession,
+              onPersistentCleanupFailure: () => {
+                toast({ title: PERSISTENT_LOGOUT_WARNING, variant: "danger" });
+              },
+              onInvalidated: () => {
+                router.replace("/auth/login");
+              },
+            });
           }}
         />
       )}

@@ -99,6 +99,48 @@
       "when": 1795481060909,
       "tag": "0013_needy_madrox",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1795752304195,
+      "tag": "0014_wakeful_nightcrawler",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1795838704195,
+      "tag": "0015_trip_plan_checklist_ready",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795925104195,
+      "tag": "0016_saved_destinations",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796011504195,
+      "tag": "0017_users_google_id_unique",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796097904195,
+      "tag": "0018_destination_simaksi",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796287530897,
+      "tag": "0019_facility_google_places",
+      "breakpoints": true
     }
   ]
 }

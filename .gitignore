@@ -31,7 +31,8 @@ Thumbs.db
 # AI / editor tooling (lokal)
 .cursor/
 .opencode/
-.github/
+.github/*
+!.github/workflows/
 
 # Scratch / working files
 .tmp/

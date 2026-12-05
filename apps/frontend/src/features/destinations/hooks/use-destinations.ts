@@ -1,6 +1,11 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  bindMutationRequestToken,
+  buildScopedQueryKey,
+  type TokenBoundVariables,
+} from "~/features/auth/utils/session-query";
 import type { Destination, DestinationDetail } from "~/types/domain";
 import {
   categoriesApi,
@@ -22,10 +27,11 @@ export function useDestinations(
   token: string | null | undefined,
   enabled: boolean,
 ) {
+  const requestToken = token?.trim() || undefined;
   return useQuery({
-    queryKey: ["destinations", query],
+    queryKey: buildScopedQueryKey(["destinations"], requestToken, query),
     queryFn: ({ signal }) =>
-      destinationsApi.list(query, token ?? undefined, signal),
+      destinationsApi.list(query, requestToken, signal),
     enabled,
     retry: false,
   });
@@ -38,14 +44,19 @@ interface DeleteOptions {
 
 export function useDeleteDestination({ token, onDeleted }: DeleteOptions) {
   const cache = useQueryClient();
-  return useMutation({
-    mutationFn: (destination: Destination) =>
-      destinationsApi.remove(destination.id, token),
+  const mutation = useMutation({
+    mutationFn: ({ input, requestToken }: TokenBoundVariables<Destination>) => {
+      if (!requestToken) {
+        throw new Error("Sesi berakhir. Silakan masuk kembali.");
+      }
+      return destinationsApi.remove(input.id, requestToken);
+    },
     onSuccess: () => {
       cache.invalidateQueries({ queryKey: ["destinations"] });
       onDeleted?.();
     },
   });
+  return bindMutationRequestToken(mutation, token);
 }
 
 export function useDestination(
@@ -53,10 +64,11 @@ export function useDestination(
   token: string | null | undefined,
   enabled: boolean,
 ) {
+  const requestToken = token?.trim() || undefined;
   return useQuery({
-    queryKey: ["destination", id],
+    queryKey: buildScopedQueryKey(["destination"], requestToken, id),
     queryFn: ({ signal }) =>
-      destinationsApi.get(id!, token ?? undefined, signal),
+      destinationsApi.get(id!, requestToken, signal),
     enabled: enabled && Boolean(id),
     retry: false,
   });
@@ -76,15 +88,20 @@ export function useSaveDestination({
   onSaved,
 }: SaveOptions) {
   const cache = useQueryClient();
-  return useMutation({
-    mutationFn: (payload: unknown) =>
-      editing
-        ? destinationsApi.update(id!, payload, token)
-        : destinationsApi.create(payload, token),
+  const mutation = useMutation({
+    mutationFn: ({ input, requestToken }: TokenBoundVariables<unknown>) => {
+      if (!requestToken) {
+        throw new Error("Sesi berakhir. Silakan masuk kembali.");
+      }
+      return editing
+        ? destinationsApi.update(id!, input, requestToken)
+        : destinationsApi.create(input, requestToken);
+    },
     onSuccess: (result) => {
       cache.invalidateQueries({ queryKey: ["destinations"] });
-      cache.invalidateQueries({ queryKey: ["destination", id] });
+      cache.invalidateQueries({ queryKey: ["destination"] });
       onSaved?.(result.data);
     },
   });
+  return bindMutationRequestToken(mutation, token);
 }

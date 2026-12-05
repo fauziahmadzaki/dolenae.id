@@ -9,6 +9,8 @@ import 'package:dolenae_mobile/src/core/network/api_client.dart';
 import 'package:dolenae_mobile/src/features/ai/data/data_sources/ai_remote_data_source.dart';
 import 'package:dolenae_mobile/src/features/ai/data/repositories/ai_repository_impl.dart';
 import 'package:dolenae_mobile/src/features/ai/domain/repositories/ai_repository.dart';
+import 'package:dolenae_mobile/src/features/app_update/data/repositories/app_update_repository_impl.dart';
+import 'package:dolenae_mobile/src/features/app_update/domain/repositories/app_update_repository.dart';
 import 'package:dolenae_mobile/src/features/auth/data/data_sources/auth_local_data_source.dart';
 import 'package:dolenae_mobile/src/features/auth/data/data_sources/auth_remote_data_source.dart';
 import 'package:dolenae_mobile/src/features/auth/data/data_sources/google_sign_in_source.dart';
@@ -28,17 +30,22 @@ import 'package:dolenae_mobile/src/features/facilities/domain/repositories/facil
 import 'package:dolenae_mobile/src/features/notifications/data/repositories/notification_repository_impl.dart';
 import 'package:dolenae_mobile/src/features/notifications/domain/repositories/notification_repository.dart';
 import 'package:dolenae_mobile/src/features/plan/data/data_sources/plan_local_data_source.dart';
+import 'package:dolenae_mobile/src/features/plan/data/data_sources/plan_remote_data_source.dart';
 import 'package:dolenae_mobile/src/features/plan/data/repositories/location_repository_impl.dart';
 import 'package:dolenae_mobile/src/features/plan/data/repositories/plan_repository_impl.dart';
 import 'package:dolenae_mobile/src/features/plan/domain/repositories/location_repository.dart';
 import 'package:dolenae_mobile/src/features/plan/domain/repositories/plan_repository.dart';
 import 'package:dolenae_mobile/src/features/routes/data/repositories/route_repository_impl.dart';
 import 'package:dolenae_mobile/src/features/routes/domain/repositories/route_repository.dart';
+import 'package:dolenae_mobile/src/features/saved/data/data_sources/saved_destination_local_data_source.dart';
+import 'package:dolenae_mobile/src/features/saved/data/data_sources/saved_destination_remote_data_source.dart';
 import 'package:dolenae_mobile/src/features/saved/data/repositories/saved_repository_impl.dart';
 import 'package:dolenae_mobile/src/features/saved/domain/repositories/saved_repository.dart';
 import 'package:dolenae_mobile/src/features/settings/data/data_sources/settings_local_data_source.dart';
 import 'package:dolenae_mobile/src/features/settings/data/repositories/settings_repository_impl.dart';
 import 'package:dolenae_mobile/src/features/settings/domain/repositories/settings_repository.dart';
+import 'package:dolenae_mobile/src/features/weather/data/repositories/weather_repository_impl.dart';
+import 'package:dolenae_mobile/src/features/weather/domain/repositories/weather_repository.dart';
 
 /// Composition root: the only place that builds concrete data sources.
 class AppDependencies {
@@ -58,6 +65,8 @@ class AppDependencies {
     required this.planRepository,
     required this.locationRepository,
     required this.checklistRepository,
+    required this.weatherRepository,
+    required this.appUpdateRepository,
   });
 
   factory AppDependencies.create({
@@ -88,8 +97,14 @@ class AppDependencies {
       settingsRepository: SettingsRepositoryImpl(
         local: SettingsLocalDataSource(prefs),
       ),
-      notificationRepository: NotificationRepositoryImpl(),
-      savedRepository: SavedRepositoryImpl(),
+      notificationRepository: NotificationRepositoryImpl(
+        api: client,
+        preferences: prefs,
+      ),
+      savedRepository: SavedRepositoryImpl(
+        local: SavedDestinationLocalDataSource(prefs),
+        remote: SavedDestinationRemoteDataSource(client),
+      ),
       aiRepository: AiRepositoryImpl(AiRemoteDataSource(client)),
       exploreRepository: ExploreRepositoryImpl(),
       facilityRepository: FacilityRepositoryImpl(
@@ -97,9 +112,17 @@ class AppDependencies {
         preferences: prefs,
       ),
       routeRepository: RouteRepositoryImpl(client),
-      planRepository: PlanRepositoryImpl(PlanLocalDataSource(prefs)),
+      planRepository: PlanRepositoryImpl(
+        PlanLocalDataSource(prefs),
+        PlanRemoteDataSource(client),
+      ),
       locationRepository: const LocationRepositoryImpl(),
       checklistRepository: ChecklistRepositoryImpl(),
+      weatherRepository: WeatherRepositoryImpl(client),
+      appUpdateRepository: AppUpdateRepositoryImpl(
+        apiClient: client,
+        preferences: prefs,
+      ),
     );
   }
 
@@ -118,4 +141,6 @@ class AppDependencies {
   final PlanRepository planRepository;
   final LocationRepository locationRepository;
   final ChecklistRepository checklistRepository;
+  final WeatherRepository weatherRepository;
+  final AppUpdateRepository appUpdateRepository;
 }

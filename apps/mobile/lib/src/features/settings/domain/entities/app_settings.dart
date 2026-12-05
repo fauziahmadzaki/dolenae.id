@@ -84,10 +84,10 @@ class ActiveDevice {
 /// Kumpulan setelan aplikasi.
 class AppSettings {
   const AppSettings({
-    this.accountName = 'Dimas Wahyu',
-    this.accountEmail = 'dimas@mail.com',
-    this.accountRole = 'Wisatawan',
-    this.memberSince = 'Juli 2026',
+    this.accountName = '',
+    this.accountEmail = '',
+    this.accountRole = '',
+    this.memberSince = '',
     this.theme = ThemePreference.terang,
     this.language = LanguagePreference.id,
     this.dataSaver = false,
