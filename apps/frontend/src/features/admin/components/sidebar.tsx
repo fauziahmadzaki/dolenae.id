@@ -10,6 +10,7 @@ import {
   FileText,
   LayoutDashboard,
   LogOut,
+  MessageSquareQuote,
   Mountain,
   Settings,
   Store,
@@ -46,6 +47,7 @@ export const ADMIN_NAV_MAIN: NavItem[] = [
     activePaths: ["/admin/fasilitas"],
   },
   { label: "Konten", href: "/admin/konten", icon: FileText },
+  { label: "Testimoni", href: "/admin/testimoni", icon: MessageSquareQuote },
 ];
 
 export const ADMIN_NAV_SYSTEM: NavItem[] = [

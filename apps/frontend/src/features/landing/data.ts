@@ -6,12 +6,9 @@ export interface NavItem {
 export const navItems: NavItem[] = [
   { label: "Destinasi", href: "/destinations" },
   { label: "Fasilitas Sekitar", href: "/#support" },
-  { label: "Persiapan AI", href: "/#ai" },
+  { label: "Aplikasi", href: "/#app" },
   { label: "Jadi Mitra", href: "/mitra" },
-  { label: "Tentang Kami", href: "/tentang-kami" },
 ];
-
-export const heroChips = ["Gunung", "Bukit", "Camping", "Sunrise"];
 
 export type Difficulty = "Ramah pemula" | "Menengah" | "Sulit";
 
@@ -21,6 +18,8 @@ export interface Destination {
   meta: string;
   price: string;
   tag: string;
+  image?: string;
+  href?: string;
 }
 
 export const destinations: Destination[] = [
@@ -71,12 +70,6 @@ export const supports: Support[] = [
   },
 ];
 
-export const aiFeatures = [
-  "Checklist perlengkapan lengkap, sehat, dan konservasi",
-  "Estimasi akses, jarak, dan waktu tempuh",
-  "Rekomendasi destinasi sesuai preferensi",
-];
-
 export interface Step {
   n: string;
   title: string;
@@ -106,6 +99,7 @@ export interface Testimonial {
   name: string;
   role: string;
   quote: string;
+  rating?: number;
 }
 
 export const testimonials: Testimonial[] = [
@@ -133,9 +127,9 @@ export const testimonials: Testimonial[] = [
 ];
 
 export const footerColumns: { title: string; links: string[] }[] = [
-  { title: "JELAJAHI", links: ["Destinasi", "Fasilitas Sekitar", "Persiapan AI", "Rencana"] },
+  { title: "JELAJAHI", links: ["Destinasi", "Fasilitas Sekitar", "Aplikasi", "Rencana"] },
   { title: "BANTUAN", links: ["Pusat Bantuan", "Kirim Masukan", "Privasi & Keamanan"] },
-  { title: "PERUSAHAAN", links: ["Tentang Kami", "Jadi Mitra", "Kontak"] },
+  { title: "PERUSAHAAN", links: ["Jadi Mitra", "Kontak"] },
 ];
 
 export const difficultyStyles: Record<Difficulty, string> = {
