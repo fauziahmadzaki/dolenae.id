@@ -1,6 +1,5 @@
 import { Search } from "lucide-react";
 import { Button } from "~/components/ui/button";
-import { heroChips } from "~/features/landing/data";
 
 export function Hero() {
   return (
@@ -30,17 +29,6 @@ export function Hero() {
               Cari destinasi
             </Button>
           </form>
-
-          <div className="flex flex-wrap gap-2">
-            {heroChips.map((chip) => (
-              <span
-                key={chip}
-                className="inline-flex h-8 items-center rounded-full border border-hairline bg-canvas px-3.5 text-xs font-medium text-ink"
-              >
-                {chip}
-              </span>
-            ))}
-          </div>
         </div>
 
         <div className="relative aspect-[14/9] overflow-hidden rounded-[24px] bg-primary">

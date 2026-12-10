@@ -1,7 +1,6 @@
 import { SiteFooter } from "~/components/layout/site-footer";
 import { SiteHeader } from "~/components/layout/site-header";
-import { AiSection } from "../components/ai-section";
-import { FilterBar } from "../components/filter-bar";
+import { AppSection } from "../components/app-section";
 import { Hero } from "../components/hero";
 import { HowSection } from "../components/how-section";
 import { Support } from "../components/support";
@@ -14,10 +13,9 @@ export function LandingPage() {
       <SiteHeader />
       <main>
         <Hero />
-        <FilterBar />
         <Trending />
         <Support />
-        <AiSection />
+        <AppSection />
         <HowSection />
         <Testimonials />
       </main>
