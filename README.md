@@ -181,7 +181,8 @@ PBL/
 - `docs/specs/backend-setup.md` — backend (Express + Drizzle + Postgres), kontrak
   API, pagination, endpoint, cara menjalankan.
 - `docs/specs/web-admin.md` — halaman login & dashboard admin web.
-- `docs/specs/ui-ux-low-fi-system.md` — sistem desain low-fi.
+- `docs/specs/ui-ux-low-fi-mobile.md` — wireframe mobile (diturunkan dari hi-fi).
+- `docs/specs/testimoni.md` — masukan publik & moderasi testimoni landing.
 - `docs/specs/design-system-hifi.md` — design system hi-fi "Alam" di Figma.
 - `docs/specs/ui-ux-hifi-mobile.md` — layar hi-fi mobile.
 - `docs/specs/ui-ux-hifi-web.md` — layar hi-fi web publik (1440px).

@@ -96,6 +96,34 @@ export function SiteHeaderAuth({ variant }: SiteHeaderAuthProps) {
   const initials = getUserInitials(user.name);
   const primaryCta = resolveHeaderPrimaryCta(user.role);
 
+  // Admins get a single Dashboard action in the header: no profile pill, no logout.
+  if (user.role === "admin") {
+    if (variant === "mobile") {
+      return (
+        <div className="mt-1 flex flex-col gap-3 border-t border-hairline pt-3">
+          <Link
+            href={primaryCta.href}
+            onClick={(event) => closeMobileMenu(event)}
+            className="inline-flex h-9 items-center justify-center rounded-full bg-primary px-4 text-sm font-semibold text-on-primary transition-colors hover:bg-primary-hover"
+          >
+            {primaryCta.label}
+          </Link>
+        </div>
+      );
+    }
+
+    return (
+      <div className="hidden items-center gap-2 sm:flex">
+        <Link
+          href={primaryCta.href}
+          className="inline-flex h-10 items-center rounded-full bg-primary px-4 text-sm font-semibold text-on-primary transition-colors hover:bg-primary-hover"
+        >
+          {primaryCta.label}
+        </Link>
+      </div>
+    );
+  }
+
   if (variant === "mobile") {
     return (
       <div className="mt-1 flex flex-col gap-3 border-t border-hairline pt-3">

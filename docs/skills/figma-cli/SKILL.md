@@ -235,8 +235,9 @@ figma-cli variants from "<id1,id2,id3>" -p Variant -v A,B,C -n "Button"
   pembacaan **terpisah** (`find`/`eval` daftar `COMPONENT_SET`) sebelum
   melanjutkan; kalau hilang, render ulang varian dan bikin set lagi.
 - Setelah set jadi, komponen anak tetap bisa dibaca via `eval`.
-- Pola nama yang sudah dipakai di project: `Button (Low-Fi)` (Tipe × Ukuran),
-  `Input (Low-Fi)` (Ukuran × State), `Image Placeholder (Low-Fi)` (Aspek).
+- Pola nama komponen: `<Nama> (Alam)` untuk set hi-fi. Set low-fi
+  (`Button (Low-Fi)`, `Input (Low-Fi)`, dst.) sudah dihapus — wireframe diturunkan
+  dari hi-fi, lihat `docs/specs/ui-ux-low-fi-mobile.md`.
 
 Referensi alur: `docs/guides/figma-cli-ai-tools.md` §6.
 

@@ -1,9 +1,9 @@
 # UI/UX Hi-Fi Mobile — Dolenae.id
 
-Inventaris layar **hi-fi (tema "Alam")** untuk aplikasi mobile. Berbeda dari
-`ui-ux-low-fi-system.md` (wireframe grayscale, validasi tata letak), dokumen ini
-mencatat layar **warna final** yang memakai token, text style, dan component set
-dari `design-system-hifi.md`.
+Inventaris layar **hi-fi (tema "Alam")** untuk aplikasi mobile — layar
+**warna final** yang memakai token, text style, dan component set dari
+`design-system-hifi.md`. Dokumen ini adalah **sumber kebenaran tata letak**:
+versi wireframe (`ui-ux-low-fi-mobile.md`) diturunkan dari layar di sini.
 
 - Page: **`Hi-Fi (Mobile)`** (`53:9544`), lebar `390px`.
 - Sumber data isi layar: `packages/seed` (nama, tagline, elevasi, kabupaten,
@@ -90,10 +90,11 @@ Struktur Beranda (7 section, `gap 12`, bg `canvas`):
 
 ---
 
-## 2. Yang diimprove dari versi low-fi
+## 2. Rasional desain (dibandingkan wireframe lama)
 
-Tata letak section **dipertahankan** (urutan dan proporsi sama dengan
-`Lo-Fi - Beranda (Mobile)` `41:2`). Perubahan yang dilakukan:
+Versi wireframe lama (`Lo-Fi - Beranda (Mobile)` `41:2`) sudah dihapus; wireframe
+sekarang **diturunkan dari layar hi-fi** ini (`ui-ux-low-fi-mobile.md`). Tata
+letak section dipertahankan, dengan keputusan desain berikut:
 
 1. **Token & tipografi asli.** Grayscale diganti palet "Alam" (canvas bone,
    surface, ink/body, primary pine, satu aksen ember) dan skala tipografi

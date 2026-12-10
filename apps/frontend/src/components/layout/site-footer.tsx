@@ -5,11 +5,10 @@ import { footerColumns } from "~/features/landing/data";
 const publicLinks: Record<string, string> = {
   "Destinasi": "/destinations",
   "Fasilitas Sekitar": "/#support",
-  "Persiapan AI": "/#ai",
+  "Aplikasi": "/#app",
   "Pusat Bantuan": "/bantuan",
   "Kirim Masukan": "/masukan",
   "Privasi & Keamanan": "/privasi-keamanan",
-  "Tentang Kami": "/tentang-kami",
   "Jadi Mitra": "/mitra",
   "Kontak": "/kontak",
   "Karier": "/karier",
