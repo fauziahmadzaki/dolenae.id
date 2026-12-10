@@ -14,6 +14,7 @@ import {
   trailRoutePoints,
   trailRouteSegments,
   trailRoutes,
+  testimonials,
   users,
   type CategoryType,
   type DestinationStatus,
@@ -21,7 +22,7 @@ import {
 } from "../models";
 import { destinationRepository } from "../../repositories/DestinationRepository";
 import { hashPassword } from "../../utils/password";
-import { eq } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
 import { seedFacilities } from "./seed-facilities";
 import { seedRouteNetwork } from "./seed-networks";
 
@@ -852,6 +853,8 @@ async function seed(): Promise<void> {
     );
   }
 
+  await seedTestimonials(db);
+
   for (const destination of seedDestinations) {
     const { categorySlugs, ...values } = destination;
     const images = seedImages[values.slug] ?? [];
@@ -1201,6 +1204,55 @@ async function seedOtherRoutes(db: SeedDb): Promise<void> {
       { name: "Paltuding - Kawah Ijen", nodes: ["Paltuding", "Pos Bunder", "Kawah Ijen"], surface: "setapak", status: "terverifikasi" },
     ],
   );
+}
+
+
+async function seedTestimonials(db: ReturnType<typeof database.getDb>) {
+  const [row] = await db
+    .select({ value: count() })
+    .from(testimonials)
+    .where(eq(testimonials.source, "seed"));
+  if (Number(row?.value ?? 0) > 0) {
+    console.log("Testimoni seed sudah ada");
+    return;
+  }
+
+  await db.insert(testimonials).values([
+    {
+      name: "Rani Pradita",
+      email: "rani@example.com",
+      role: "Pendaki, Yogyakarta",
+      category: "Saran",
+      message:
+        "Dolenae bikin kami nggak panik menyiapkan Bromo. Checklist-nya lengkap dan aksesnya jelas.",
+      rating: 5,
+      status: "approved",
+      source: "seed",
+    },
+    {
+      name: "Bagas Nugraha",
+      email: "bagas@example.com",
+      role: "Traveler, Surabaya",
+      category: "Saran",
+      message:
+        "Suka fitur rencana perjalanan. Semua kebutuhan trip terkumpul di satu tempat lewat Dolenae.",
+      rating: 5,
+      status: "approved",
+      source: "seed",
+    },
+    {
+      name: "Sinta Maharani",
+      email: "sinta@example.com",
+      role: "Camping enthusiast, Bandung",
+      category: "Saran",
+      message:
+        "Info fasilitas sekitar sangat membantu. Waktu sampai di sana tidak perlu bingung lagi.",
+      rating: 4,
+      status: "approved",
+      source: "seed",
+    },
+  ]);
+  console.log("Testimoni seed siap: 3 entri");
 }
 
 seed()

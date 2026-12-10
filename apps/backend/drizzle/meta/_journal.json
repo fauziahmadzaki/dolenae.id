@@ -141,6 +141,13 @@
       "when": 1796287530897,
       "tag": "0019_facility_google_places",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796904562658,
+      "tag": "0020_rainy_impossible_man",
+      "breakpoints": true
     }
   ]
 }

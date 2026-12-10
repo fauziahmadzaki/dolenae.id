@@ -93,3 +93,17 @@ export const trailRouteStatusEnum = pgEnum("trail_route_status", [
   "rusak",
   "terlarang",
 ]);
+
+/** Moderation state of a testimonial collected from the public form. */
+export const testimonialStatusEnum = pgEnum("testimonial_status", [
+  "pending",
+  "approved",
+  "rejected",
+]);
+
+/** Where a testimonial came from. */
+export const testimonialSourceEnum = pgEnum("testimonial_source", [
+  "public",
+  "admin",
+  "seed",
+]);
