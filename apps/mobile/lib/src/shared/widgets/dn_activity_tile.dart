@@ -32,6 +32,7 @@ class DnActivityTile extends StatelessWidget {
             border: Border.all(color: AppColors.hairline),
           ),
           child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Container(
                 width: 40,

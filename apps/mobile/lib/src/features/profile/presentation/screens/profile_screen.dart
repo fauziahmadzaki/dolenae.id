@@ -133,10 +133,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     const SizedBox(height: 8),
                     _buildTripGroup(context),
                     const SizedBox(height: AppSpacing.s4),
-                    _buildGroupHeader('PREFERENSI'),
-                    const SizedBox(height: 8),
-                    _buildPreferencesGroup(context),
-                    const SizedBox(height: AppSpacing.s4),
                     _buildGroupHeader('BANTUAN'),
                     const SizedBox(height: 8),
                     _buildHelpGroup(context),
@@ -171,12 +167,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
               Text(
                 'Profil',
                 style: AppTextStyles.title.copyWith(color: AppColors.onPrimary),
-              ),
-              const Spacer(),
-              IconButton(
-                onPressed: () => context.push('/settings'),
-                icon: const Icon(AppIcons.settings, color: AppColors.onPrimary),
-                tooltip: 'Pengaturan',
               ),
             ],
           ),
@@ -379,11 +369,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         title: 'Ubah kata sandi',
         onTap: () => context.push('/auth/change-password'),
       ),
-      _MenuItem(
-        icon: AppIcons.shield,
-        title: 'Privasi & keamanan',
-        onTap: () => context.push('/settings/privacy'),
-      ),
     ]);
   }
 
@@ -403,21 +388,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         icon: AppIcons.squareCheck,
         title: 'Checklist',
         onTap: () => context.push('/checklist'),
-      ),
-    ]);
-  }
-
-  Widget _buildPreferencesGroup(BuildContext context) {
-    return _buildMenuCard([
-      _MenuItem(
-        icon: AppIcons.bell,
-        title: 'Setelan notifikasi',
-        onTap: () => context.push('/settings/notifications'),
-      ),
-      _MenuItem(
-        icon: AppIcons.palette,
-        title: 'Tema & bahasa',
-        onTap: () => context.push('/settings/theme'),
       ),
     ]);
   }

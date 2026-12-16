@@ -310,7 +310,10 @@ void main() {
     expect(find.text('Edit profil'), findsNothing);
     expect(find.text('PERJALANAN'), findsOneWidget);
     expect(find.text('Destinasi tersimpan'), findsOneWidget);
-    expect(find.text('PREFERENSI'), findsOneWidget);
+    expect(find.text('PREFERENSI'), findsNothing);
+    expect(find.text('Setelan notifikasi'), findsNothing);
+    expect(find.text('Tema & bahasa'), findsNothing);
+    expect(find.text('Privasi & keamanan'), findsNothing);
     expect(find.text('BANTUAN'), findsOneWidget);
     expect(find.text('Keluar'), findsOneWidget);
   });
@@ -393,7 +396,6 @@ void main() {
     await tapMenu('Rencana', expected: find.byType(TripPlanScreen));
     await tapMenu('Checklist');
     await tapMenu('Ubah kata sandi');
-    await tapMenu('Privasi & keamanan');
     await tapMenu('Bantuan & FAQ');
     await tapMenu('Kirim masukan');
   });

@@ -68,19 +68,14 @@ void main() {
     );
   }
 
-  testWidgets('Profil membuka Pengaturan dan destinasi Tersimpan', (
+  testWidgets('Profil tanpa tombol Pengaturan membuka destinasi Tersimpan', (
     tester,
   ) async {
     await usePhone(tester);
     await tester.pumpWidget(wrapScreen(const ProfileScreen()));
 
-    await tester.tap(find.byTooltip('Pengaturan'));
-    await tester.pumpAndSettle();
-    final settingsContext = tester.element(find.text('Layar lain'));
-    expect(GoRouterState.of(settingsContext).uri.path, '/settings');
+    expect(find.byTooltip('Pengaturan'), findsNothing);
 
-    settingsContext.pop();
-    await tester.pumpAndSettle();
     await tester.tap(find.text('Tersimpan'));
     await tester.pumpAndSettle();
     final savedContext = tester.element(find.text('Layar lain'));
@@ -304,33 +299,36 @@ void main() {
       },
     );
 
-    test('AuthLocalDataSource menyimpan dan memulihkan provider serta createdAt', () async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      final local = AuthLocalDataSource(_MemorySecureTokenStore(), prefs);
-      final createdAt = DateTime.utc(2026, 12, 2, 10, 30);
+    test(
+      'AuthLocalDataSource menyimpan dan memulihkan provider serta createdAt',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final local = AuthLocalDataSource(_MemorySecureTokenStore(), prefs);
+        final createdAt = DateTime.utc(2026, 12, 2, 10, 30);
 
-      await local.save(
-        AuthSession(
-          token: 'jwt-123',
-          user: AuthUser(
-            id: 'u-google-1',
-            name: 'Sari Wulandari',
-            email: 'sari@gmail.com',
-            role: 'wisatawan',
-            provider: 'google',
-            createdAt: createdAt,
+        await local.save(
+          AuthSession(
+            token: 'jwt-123',
+            user: AuthUser(
+              id: 'u-google-1',
+              name: 'Sari Wulandari',
+              email: 'sari@gmail.com',
+              role: 'wisatawan',
+              provider: 'google',
+              createdAt: createdAt,
+            ),
           ),
-        ),
-      );
+        );
 
-      final restored = await local.read();
-      expect(restored, isNotNull);
-      expect(restored!.user.provider, 'google');
-      expect(restored.user.isGoogleAccount, isTrue);
-      expect(restored.user.createdAt?.toUtc(), createdAt);
-      expect(restored.user.memberSinceLabel, 'Desember 2026');
-    });
+        final restored = await local.read();
+        expect(restored, isNotNull);
+        expect(restored!.user.provider, 'google');
+        expect(restored.user.isGoogleAccount, isTrue);
+        expect(restored.user.createdAt?.toUtc(), createdAt);
+        expect(restored.user.memberSinceLabel, 'Desember 2026');
+      },
+    );
 
     testWidgets('hapus akun memakai dialog konfirmasi', (tester) async {
       await usePhone(tester);
@@ -738,8 +736,9 @@ class _FixedAuthRepository implements AuthRepository {
       const Success('ok');
 
   @override
-  Future<Result<String>> resendVerificationEmail({required String email}) async =>
-      const Success('ok');
+  Future<Result<String>> resendVerificationEmail({
+    required String email,
+  }) async => const Success('ok');
 
   @override
   Future<String?> readRememberedEmail() async => null;

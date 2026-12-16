@@ -22,12 +22,10 @@ import 'package:dolenae_mobile/src/shared/widgets/dn_ai_card.dart';
 import 'package:dolenae_mobile/src/shared/widgets/dn_avatar.dart';
 import 'package:dolenae_mobile/src/shared/widgets/dn_bottom_nav.dart';
 import 'package:dolenae_mobile/src/shared/widgets/dn_buttons.dart';
-import 'package:dolenae_mobile/src/shared/widgets/dn_card.dart';
 import 'package:dolenae_mobile/src/shared/widgets/dn_chip.dart';
 import 'package:dolenae_mobile/src/shared/widgets/dn_empty_state.dart';
 import 'package:dolenae_mobile/src/shared/widgets/dn_destination_card.dart';
 import 'package:dolenae_mobile/src/shared/widgets/dn_email_verification_banner.dart';
-import 'package:dolenae_mobile/src/shared/widgets/dn_menu_row.dart';
 import 'package:dolenae_mobile/src/shared/widgets/dn_recommendation_card.dart';
 import 'package:dolenae_mobile/src/shared/widgets/dn_search_field.dart';
 import 'package:dolenae_mobile/src/shared/widgets/dn_section_header.dart';
@@ -174,7 +172,6 @@ class _BerandaScreenState extends State<BerandaScreen> {
                         _popular(context, destinations, destinationsController),
                         _activities(),
                         _supports(context),
-                        _help(context),
                         _ctaBand(context),
                       ],
                     ],
@@ -458,21 +455,15 @@ class _BerandaScreenState extends State<BerandaScreen> {
             actionLabel: 'Lihat semua',
             onAction: () => context.go('/explore'),
           ),
-          if (state != null) ...[
+          if (state != null && !state.hasRemoteData) ...[
             const SizedBox(height: 6),
             Row(
               children: [
-                Icon(
-                  state.hasRemoteData ? AppIcons.database : AppIcons.cloudOff,
-                  size: 13,
-                  color: AppColors.body,
-                ),
+                const Icon(AppIcons.cloudOff, size: 13, color: AppColors.body),
                 const SizedBox(width: 5),
                 Expanded(
                   child: Text(
-                    state.hasRemoteData
-                        ? 'Tersimpan offline · ${_relativeTime(state.lastFetched)}'
-                        : 'Belum ada data destinasi tersimpan',
+                    'Belum ada data destinasi tersimpan',
                     style: AppTextStyles.caption.copyWith(
                       color: AppColors.body,
                     ),
@@ -498,16 +489,6 @@ class _BerandaScreenState extends State<BerandaScreen> {
         ],
       ),
     );
-  }
-
-  /// Label umur cache dalam bahasa manusia.
-  static String _relativeTime(DateTime? fetchedAt) {
-    if (fetchedAt == null) return 'belum disinkronkan';
-    final diff = DateTime.now().toUtc().difference(fetchedAt);
-    if (diff.inMinutes < 1) return 'baru saja';
-    if (diff.inMinutes < 60) return '${diff.inMinutes} menit lalu';
-    if (diff.inHours < 24) return '${diff.inHours} jam lalu';
-    return '${diff.inDays} hari lalu';
   }
 
   Widget _activities() {
@@ -553,19 +534,22 @@ class _BerandaScreenState extends State<BerandaScreen> {
         children: [
           const DnSectionHeader(title: 'Aktivitas'),
           const SizedBox(height: AppSpacing.s3),
-          Row(
-            children: [
-              for (final item in items) ...[
-                Expanded(
-                  child: DnActivityTile(
-                    icon: item.$1,
-                    label: item.$2,
-                    onTap: () => context.go(item.$3),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final item in items) ...[
+                  Expanded(
+                    child: DnActivityTile(
+                      icon: item.$1,
+                      label: item.$2,
+                      onTap: () => context.go(item.$3),
+                    ),
                   ),
-                ),
-                if (item != items.last) const SizedBox(width: AppSpacing.s2),
+                  if (item != items.last) const SizedBox(width: AppSpacing.s2),
+                ],
               ],
-            ],
+            ),
           ),
         ],
       ),
@@ -615,48 +599,6 @@ class _BerandaScreenState extends State<BerandaScreen> {
               ),
             ),
         ],
-      ),
-    );
-  }
-
-  Widget _help(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.s4,
-        AppSpacing.s6,
-        AppSpacing.s4,
-        0,
-      ),
-      child: DnCard(
-        radius: AppRadius.xl,
-        padding: EdgeInsets.zero,
-        child: Column(
-          children: [
-            DnMenuRow(
-              icon: AppIcons.helpCircle,
-              label: 'Bantuan & FAQ',
-              onTap: () => context.push('/settings/faq'),
-            ),
-            const Divider(height: 1, color: AppColors.hairline),
-            DnMenuRow(
-              icon: AppIcons.messageSquare,
-              label: 'Kirim masukan',
-              onTap: () => context.push('/settings/feedback'),
-            ),
-            const Divider(height: 1, color: AppColors.hairline),
-            DnMenuRow(
-              icon: AppIcons.info,
-              label: 'Tentang Dolenae.id',
-              onTap: () => showAboutDialog(
-                context: context,
-                applicationName: 'Dolenae.id',
-                children: const [
-                  Text('Temukan destinasi alam dan siapkan perjalananmu.'),
-                ],
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

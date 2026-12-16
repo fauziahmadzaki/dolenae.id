@@ -36,4 +36,17 @@ void main() {
     expect(find.widgetWithText(DnActivityTile, 'Hiking'), findsNothing);
     expect(find.widgetWithText(DnActivityTile, 'Foto'), findsNothing);
   });
+
+  testWidgets('tinggi kartu aktivitas beranda seragam', (tester) async {
+    await usePhone(tester);
+    await tester.pumpWidget(wrapScreen(const BerandaScreen()));
+    await tester.pumpAndSettle();
+
+    final tiles = find.byType(DnActivityTile);
+    final heights = List.generate(
+      tiles.evaluate().length,
+      (index) => tester.getSize(tiles.at(index)).height,
+    );
+    expect(heights.toSet(), hasLength(1));
+  });
 }
