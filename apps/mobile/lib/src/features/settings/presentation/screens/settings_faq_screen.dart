@@ -83,7 +83,8 @@ class _SettingsFaqScreenState extends State<SettingsFaqScreen> {
             padding: EdgeInsets.symmetric(vertical: 48),
             child: DnEmptyState(
               variant: DnEmptyVariant.tanpaHasil,
-              body: 'Belum ada pertanyaan yang cocok. Coba kata kunci lain '
+              body:
+                  'Belum ada pertanyaan yang cocok. Coba kata kunci lain '
                   'atau hubungi kami lewat Kirim masukan.',
             ),
           )
@@ -109,13 +110,10 @@ class _SettingsFaqScreenState extends State<SettingsFaqScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Belum menemukan jawabannya?',
-                style: AppTextStyles.titleSm,
-              ),
+              Text('Belum menemukan jawabannya?', style: AppTextStyles.titleSm),
               const SizedBox(height: AppSpacing.s1),
               Text(
-                'Kirim masukanmu, tim kami membalas dalam 3 hari kerja.',
+                'Kirim masukanmu untuk ditinjau oleh tim Dolenae.',
                 style: AppTextStyles.bodySm,
               ),
               const SizedBox(height: AppSpacing.s4),

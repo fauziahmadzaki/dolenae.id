@@ -44,8 +44,8 @@ Secara khusus, Dolenae bertujuan untuk:
 
 Pada web, wisatawan dapat membuka katalog tanpa masuk, mencari berdasarkan
 nama, memfilter berdasarkan kesulitan atau kategori, lalu melihat akses,
-lokasi, dan fasilitas sekitar. Form **Kirim Masukan** menyiapkan draf untuk
-dikirim lewat aplikasi email pengguna.
+lokasi, dan fasilitas sekitar. Form **Kirim Masukan** mengirim masukan ke
+antrean moderasi testimoni.
 
 Pada web admin, halaman Verifikasi menampilkan pengajuan fasilitas yang
 menunggu tinjauan. Pengaturan membuka profil admin, dan konfigurasi Gemini
@@ -56,6 +56,9 @@ Pada mobile, onboarding memperkenalkan penemuan destinasi, perencanaan, dan
 persiapan dalam tiga langkah. Pengguna dapat melewatinya untuk langsung
 membuka Beranda. Jelajah langsung menampilkan katalog dan memperlihatkan
 saran pencarian ketika kolom pencarian difokuskan.
+Form **Kirim Masukan** di Profil mengirim masukan ke **Admin → Testimoni**
+dengan status **Menunggu**. Masukan tidak tampil publik sebelum disetujui;
+email opsional untuk tindak lanjut hanya tersedia bagi admin.
 
 ## 4. Sasaran Pengguna
 

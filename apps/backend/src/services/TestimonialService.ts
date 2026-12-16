@@ -37,7 +37,7 @@ class TestimonialService {
       onlyStatus: "approved",
     });
     return {
-      items: items.map((row) => this.toPublicTestimonial(row)),
+      items: items.map((row) => ({ ...this.toPublicTestimonial(row), email: null })),
       meta: buildMeta(total, query.page, query.limit),
     };
   }

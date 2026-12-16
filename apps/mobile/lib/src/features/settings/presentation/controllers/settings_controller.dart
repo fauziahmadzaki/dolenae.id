@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 
+import 'package:dolenae_mobile/src/core/result/result.dart';
 import 'package:dolenae_mobile/src/features/settings/domain/entities/app_settings.dart';
 import 'package:dolenae_mobile/src/features/settings/domain/entities/faq_item.dart';
+import 'package:dolenae_mobile/src/features/settings/domain/entities/feedback.dart';
 import 'package:dolenae_mobile/src/features/settings/domain/repositories/settings_repository.dart';
 
 /// Settings controller; every change is persisted by the repository.
@@ -13,6 +15,19 @@ class SettingsController extends ChangeNotifier {
   AppSettings get settings => _repository.settings;
 
   List<FaqItem> get faqs => _repository.faqs;
+
+  Future<Result<void>> submitFeedback(
+    FeedbackDraft draft, {
+    String? name,
+    String? email,
+  }) {
+    final displayName = name?.trim() ?? '';
+    return _repository.submitFeedback(
+      draft,
+      name: displayName.length >= 2 ? displayName : 'Pengguna Dolenae',
+      email: email,
+    );
+  }
 
   void setTheme(ThemePreference theme) {
     _repository.setTheme(theme);

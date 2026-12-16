@@ -27,6 +27,10 @@ class FeedbackDraft {
   /// Rating bintang 0 sampai 5 (0 = belum dinilai).
   final int rating;
 
+  static const maxSubmissionLength = 2000;
+
+  String get submissionMessage => '${subject.trim()}\n\n${message.trim()}';
+
   bool get canSubmit => subject.trim().isNotEmpty && message.trim().isNotEmpty;
 
   FeedbackDraft copyWith({

@@ -96,6 +96,7 @@ class AppDependencies {
       ),
       settingsRepository: SettingsRepositoryImpl(
         local: SettingsLocalDataSource(prefs),
+        api: client,
       ),
       notificationRepository: NotificationRepositoryImpl(
         api: client,
