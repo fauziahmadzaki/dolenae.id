@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:dolenae_mobile/src/shared/icons/app_icons.dart';
@@ -35,22 +37,72 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   ];
 
   int _index = 0;
-  final _scroll = ScrollController();
+  final _pageController = PageController();
 
   @override
   void dispose() {
-    _scroll.dispose();
+    _pageController.dispose();
     super.dispose();
+  }
+
+  double _slidesHeight(BuildContext context, double maxWidth) {
+    final textScaler = MediaQuery.textScalerOf(context);
+    final baseStyle = DefaultTextStyle.of(context).style;
+    var maxHeight = 0.0;
+
+    for (final (label, title, body) in _slides) {
+      final labelPainter = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: baseStyle.merge(
+            AppTextStyles.overline.copyWith(letterSpacing: 0),
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+        textScaler: textScaler,
+      )..layout(maxWidth: maxWidth);
+      final titlePainter = TextPainter(
+        text: TextSpan(
+          text: title,
+          style: baseStyle.merge(AppTextStyles.displayLg),
+        ),
+        textDirection: TextDirection.ltr,
+        textScaler: textScaler,
+      )..layout(maxWidth: maxWidth);
+      final bodyPainter = TextPainter(
+        text: TextSpan(
+          text: body,
+          style: baseStyle.merge(AppTextStyles.bodyLg),
+        ),
+        textDirection: TextDirection.ltr,
+        textScaler: textScaler,
+      )..layout(maxWidth: maxWidth);
+
+      final total =
+          labelPainter.height +
+          AppSpacing.s4 +
+          titlePainter.height +
+          AppSpacing.s4 +
+          bodyPainter.height;
+      maxHeight = math.max(maxHeight, total);
+    }
+
+    return maxHeight.ceilToDouble() + 2;
+  }
+
+  Future<void> _nextSlide() async {
+    await _pageController.nextPage(
+      duration: const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final (label, title, body) = _slides[_index];
     final isLast = _index == _slides.length - 1;
 
     return Scaffold(
       body: ListView(
-        controller: _scroll,
         padding: EdgeInsets.zero,
         children: [
           Container(
@@ -103,17 +155,28 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  label,
-                  style: AppTextStyles.overline.copyWith(
-                    color: AppColors.primary,
-                    letterSpacing: 0,
-                  ),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    return SizedBox(
+                      height: _slidesHeight(context, constraints.maxWidth),
+                      child: PageView.builder(
+                        controller: _pageController,
+                        itemCount: _slides.length,
+                        onPageChanged: (index) {
+                          setState(() => _index = index);
+                        },
+                        itemBuilder: (context, index) {
+                          final (label, title, body) = _slides[index];
+                          return _SlideContent(
+                            label: label,
+                            title: title,
+                            body: body,
+                          );
+                        },
+                      ),
+                    );
+                  },
                 ),
-                const SizedBox(height: AppSpacing.s4),
-                Text(title, style: AppTextStyles.displayLg),
-                const SizedBox(height: AppSpacing.s4),
-                Text(body, style: AppTextStyles.bodyLg),
                 const SizedBox(height: AppSpacing.s6),
                 Semantics(
                   label: 'Langkah ${_index + 1} dari ${_slides.length}',
@@ -141,12 +204,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               children: [
                 DnPrimaryButton(
                   label: isLast ? 'Mulai Jelajah' : 'Lanjut',
-                  onPressed: isLast
-                      ? () => context.go('/login')
-                      : () {
-                          setState(() => _index++);
-                          _scroll.jumpTo(0);
-                        },
+                  onPressed: isLast ? () => context.go('/login') : _nextSlide,
                 ),
                 DnGhostButton(
                   label: 'Lewati',
@@ -161,6 +219,38 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 }
 
+class _SlideContent extends StatelessWidget {
+  const _SlideContent({
+    required this.label,
+    required this.title,
+    required this.body,
+  });
+
+  final String label;
+  final String title;
+  final String body;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: AppTextStyles.overline.copyWith(
+            color: AppColors.primary,
+            letterSpacing: 0,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.s4),
+        Text(title, style: AppTextStyles.displayLg),
+        const SizedBox(height: AppSpacing.s4),
+        Text(body, style: AppTextStyles.bodyLg),
+      ],
+    );
+  }
+}
+
 class _Dot extends StatelessWidget {
   const _Dot({required this.active});
 
@@ -168,7 +258,9 @@ class _Dot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
       width: active ? 24 : 8,
       height: 4,
       decoration: BoxDecoration(
